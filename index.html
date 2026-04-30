@@ -8,12 +8,26 @@
     <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
     <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
     <script src="https://cdn.tailwindcss.com"></script>
+    <!-- 設定 Tailwind 支援 Dark Mode class 切換 -->
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    colors: {
+                        slate: { 850: '#151e2e' }
+                    }
+                }
+            }
+        }
+    </script>
     <script src="https://cdn.sheetjs.com/xlsx-0.20.0/package/dist/xlsx.full.min.js"></script>
     <script src="https://unpkg.com/lucide@latest"></script>
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
     <style>
         .custom-scrollbar::-webkit-scrollbar { width: 6px; }
-        .custom-scrollbar::-webkit-scrollbar-thumb { background: #e2e8f0; border-radius: 10px; }
+        .custom-scrollbar::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 10px; }
+        .dark .custom-scrollbar::-webkit-scrollbar-thumb { background: #475569; }
         @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
         .animate-fade-in { animation: fadeIn 0.3s ease-out forwards; }
     </style>
@@ -22,9 +36,10 @@
     <div id="root"></div>
 
     <script type="text/babel">
-        const { useState, useRef, useEffect, useMemo } = React;
+        const { useState, useRef, useEffect, useMemo, useCallback } = React;
         
         const formatDateTime = (timestamp) => {
+            if (!timestamp) return '未知時間';
             const d = new Date(timestamp);
             return `${d.getFullYear()}/${String(d.getMonth() + 1).padStart(2, '0')}/${String(d.getDate()).padStart(2, '0')} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
         };
@@ -36,7 +51,7 @@
             return (
                 <>
                     {parts.map((part, i) => 
-                        regex.test(part) ? <mark key={i} className="bg-yellow-300 text-slate-900 rounded px-1 font-bold">{part}</mark> : <span key={i}>{part}</span>
+                        regex.test(part) ? <mark key={i} className="bg-yellow-300 dark:bg-yellow-500/80 text-slate-900 dark:text-white rounded px-1 font-bold">{part}</mark> : <span key={i}>{part}</span>
                     )}
                 </>
             );
@@ -50,10 +65,17 @@
             const [hasSearched, setHasSearched] = useState(false);
             const [processStatus, setProcessStatus] = useState({ current: 0, total: 0, name: '' });
             
+            // UI 狀態控制
             const [showClearConfirm, setShowClearConfirm] = useState(false);
             const [showColumnConfig, setShowColumnConfig] = useState(false);
             const [showChart, setShowChart] = useState(false);
-            const [showSecurityInfo, setShowSecurityInfo] = useState(false); // 新增：資安說明彈窗狀態
+            const [showSecurityInfo, setShowSecurityInfo] = useState(false);
+            const [showProfile, setShowProfile] = useState(false);
+            
+            // 深色模式 & 拖曳狀態
+            const [darkMode, setDarkMode] = useState(false);
+            const [isDragging, setIsDragging] = useState(false);
+            const dragCounter = useRef(0);
             
             const [filterFile, setFilterFile] = useState('');
             const [filterSheet, setFilterSheet] = useState('');
@@ -66,6 +88,8 @@
             const folderInputRef = useRef(null);
             const chartCanvasRef = useRef(null);
             const chartInstance = useRef(null);
+            const profileChartRef = useRef(null);
+            const profileChartInstance = useRef(null);
 
             const uniqueFiles = useMemo(() => [...new Set(parsedData.map(d => d.fileName))], [parsedData]);
             const uniqueSheets = useMemo(() => [...new Set(parsedData.flatMap(d => d.sheets.map(s => s.sheetName)))], [parsedData]);
@@ -91,6 +115,17 @@
             }, [searchResults]);
 
             useEffect(() => {
+                const savedTheme = localStorage.getItem('darkMode');
+                if (savedTheme === 'true') setDarkMode(true);
+            }, []);
+
+            useEffect(() => {
+                localStorage.setItem('darkMode', darkMode);
+                Chart.defaults.color = darkMode ? '#94a3b8' : '#64748b';
+                Chart.defaults.scale.grid.color = darkMode ? '#334155' : '#f1f5f9';
+            }, [darkMode]);
+
+            useEffect(() => {
                 if (allPossibleColumns.length > 0 && visibleColumns.length === 0) {
                     setVisibleColumns(allPossibleColumns);
                 }
@@ -98,64 +133,92 @@
 
             useEffect(() => { 
                 lucide.createIcons(); 
-            }, [parsedData, searchResults, isProcessing, showClearConfirm, showColumnConfig, visibleColumns, showChart, numericColumns, selectedChartColumns, showSecurityInfo]);
+            }, [parsedData, searchResults, isProcessing, showClearConfirm, showColumnConfig, visibleColumns, showChart, numericColumns, selectedChartColumns, showSecurityInfo, darkMode, isDragging, showProfile]);
 
-            useEffect(() => {
-                if (showChart && chartCanvasRef.current) {
-                    if (chartInstance.current) chartInstance.current.destroy();
+            // 修正版：支援資料夾穿透的拖曳功能
+            const handleDragEnter = (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                dragCounter.current += 1;
+                if (e.dataTransfer.items && e.dataTransfer.items.length > 0) {
+                    setIsDragging(true);
+                }
+            };
 
-                    const labels = searchResults.map(res => {
-                        const shortName = res.fileName.replace(/\.[^/.]+$/, "");
-                        return res.sheetName === 'Sheet1' ? shortName : `${shortName} (${res.sheetName})`;
-                    });
+            const handleDragLeave = (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                dragCounter.current -= 1;
+                if (dragCounter.current === 0) {
+                    setIsDragging(false);
+                }
+            };
 
-                    const colors = ['#3b82f6', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#ec4899', '#14b8a6'];
+            const handleDragOver = (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+            };
 
-                    const datasets = selectedChartColumns.map((col, index) => {
-                        return {
-                            label: col,
-                            data: searchResults.map(res => {
-                                const val = res.data[col];
-                                return (val !== "" && val !== null && !isNaN(Number(val))) ? Number(val) : null;
-                            }),
-                            borderColor: colors[index % colors.length],
-                            backgroundColor: colors[index % colors.length] + '80',
-                            pointBackgroundColor: '#ffffff',
-                            pointBorderColor: colors[index % colors.length],
-                            pointBorderWidth: 2,
-                            pointRadius: 4,
-                            pointHoverRadius: 6,
-                            tension: 0.3,
-                            spanGaps: true
-                        };
-                    });
+            const handleDrop = async (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                setIsDragging(false);
+                dragCounter.current = 0;
 
-                    chartInstance.current = new window.Chart(chartCanvasRef.current, {
-                        type: 'line',
-                        data: { labels, datasets },
-                        options: {
-                            responsive: true,
-                            maintainAspectRatio: false,
-                            interaction: { mode: 'index', intersect: false },
-                            plugins: {
-                                legend: { position: 'top', labels: { usePointStyle: true, boxWidth: 8 } },
-                                tooltip: {
-                                    backgroundColor: 'rgba(15, 23, 42, 0.9)',
-                                    titleFont: { size: 13 },
-                                    bodyFont: { size: 13 },
-                                    padding: 12,
-                                    cornerRadius: 8,
-                                    displayColors: true
-                                }
-                            },
-                            scales: {
-                                y: { beginAtZero: false, grid: { color: '#f1f5f9' } },
-                                x: { grid: { display: false }, ticks: { maxRotation: 45, minRotation: 0 } }
+                if (e.dataTransfer.items) {
+                    const files = [];
+                    // 核心修正：遞迴讀取資料夾 API
+                    const getFilesFromEntry = async (entry, path = '') => {
+                        if (entry.isFile) {
+                            return new Promise((resolve) => {
+                                entry.file((file) => {
+                                    // 偷偷紀錄資料夾路徑，供後續顯示
+                                    file.customPath = path + file.name;
+                                    resolve([file]);
+                                });
+                            });
+                        } else if (entry.isDirectory) {
+                            const dirReader = entry.createReader();
+                            return new Promise((resolve) => {
+                                const allEntries = [];
+                                // 防止資料夾內檔案超過 100 個被截斷，持續讀取直到為空
+                                const readEntries = () => {
+                                    dirReader.readEntries(async (entries) => {
+                                        if (entries.length === 0) {
+                                            const promises = allEntries.map(e => getFilesFromEntry(e, path + entry.name + '/'));
+                                            const results = await Promise.all(promises);
+                                            resolve(results.flat());
+                                        } else {
+                                            allEntries.push(...entries);
+                                            readEntries();
+                                        }
+                                    });
+                                };
+                                readEntries();
+                            });
+                        }
+                        return [];
+                    };
+
+                    for (let i = 0; i < e.dataTransfer.items.length; i++) {
+                        const item = e.dataTransfer.items[i];
+                        if (item.kind === 'file') {
+                            const entry = item.webkitGetAsEntry();
+                            if (entry) {
+                                const entryFiles = await getFilesFromEntry(entry);
+                                files.push(...entryFiles);
                             }
                         }
-                    });
+                    }
+                    if (files.length > 0) {
+                        processFiles(files);
+                    } else {
+                        alert("找不到可以讀取的檔案");
+                    }
+                } else if (e.dataTransfer.files) {
+                    processFiles(Array.from(e.dataTransfer.files));
                 }
-            }, [showChart, searchResults, selectedChartColumns]);
+            };
 
             const sleep = (ms = 10) => new Promise(resolve => setTimeout(resolve, ms));
 
@@ -164,10 +227,18 @@
                 setIsProcessing(true);
                 setHasSearched(false);
                 setShowChart(false);
+                
                 const excelFiles = files.filter(file => {
                     const name = file.name.toLowerCase();
                     return name.endsWith('.xlsx') || name.endsWith('.xls') || name.endsWith('.csv') || name.endsWith('.xlsm');
                 });
+                
+                if (excelFiles.length === 0) {
+                    setIsProcessing(false);
+                    alert("拖曳的內容中找不到有效的 Excel 檔案 (.xlsx, .xls, .csv)");
+                    return;
+                }
+
                 try {
                     const allExtractedData = [];
                     for (let i = 0; i < excelFiles.length; i++) {
@@ -193,6 +264,8 @@
                                     fileName: file.name,
                                     lastModified: formatDateTime(file.lastModified),
                                     fileObj: file,
+                                    // 優先使用拖曳解析的 customPath
+                                    filePath: file.customPath || file.webkitRelativePath || file.name, 
                                     sheets: data
                                 });
                             }
@@ -203,6 +276,106 @@
                     setIsProcessing(false);
                 }
             };
+
+            // 圖表繪製與其他邏輯
+            useEffect(() => {
+                if (showChart && chartCanvasRef.current) {
+                    if (chartInstance.current) chartInstance.current.destroy();
+
+                    const labels = searchResults.map(res => {
+                        const shortName = res.fileName.replace(/\.[^/.]+$/, "");
+                        return res.sheetName === 'Sheet1' ? shortName : `${shortName} (${res.sheetName})`;
+                    });
+
+                    const colors = ['#3b82f6', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#ec4899', '#14b8a6'];
+
+                    const datasets = selectedChartColumns.map((col, index) => {
+                        return {
+                            label: col,
+                            data: searchResults.map(res => {
+                                const val = res.data[col];
+                                return (val !== "" && val !== null && !isNaN(Number(val))) ? Number(val) : null;
+                            }),
+                            borderColor: colors[index % colors.length],
+                            backgroundColor: colors[index % colors.length] + '80',
+                            pointBackgroundColor: darkMode ? '#1e293b' : '#ffffff',
+                            pointBorderColor: colors[index % colors.length],
+                            pointBorderWidth: 2,
+                            pointRadius: 4,
+                            pointHoverRadius: 6,
+                            tension: 0.3,
+                            spanGaps: true
+                        };
+                    });
+
+                    chartInstance.current = new window.Chart(chartCanvasRef.current, {
+                        type: 'line',
+                        data: { labels, datasets },
+                        options: {
+                            responsive: true,
+                            maintainAspectRatio: false,
+                            interaction: { mode: 'index', intersect: false },
+                            plugins: {
+                                legend: { position: 'top', labels: { usePointStyle: true, boxWidth: 8 } },
+                                tooltip: { backgroundColor: darkMode ? 'rgba(15, 23, 42, 0.95)' : 'rgba(15, 23, 42, 0.9)', padding: 12, cornerRadius: 8 }
+                            },
+                            scales: {
+                                y: { beginAtZero: false },
+                                x: { grid: { display: false }, ticks: { maxRotation: 45, minRotation: 0 } }
+                            }
+                        }
+                    });
+                }
+            }, [showChart, searchResults, selectedChartColumns, darkMode]);
+
+            useEffect(() => {
+                if (showProfile && profileChartRef.current && numericColumns.length > 0) {
+                    if (profileChartInstance.current) profileChartInstance.current.destroy();
+
+                    const averages = numericColumns.map(col => {
+                        let sum = 0;
+                        let count = 0;
+                        searchResults.forEach(res => {
+                            const val = res.data[col];
+                            if (val !== "" && val !== null && !isNaN(Number(val))) {
+                                sum += Number(val);
+                                count++;
+                            }
+                        });
+                        return count > 0 ? (sum / count).toFixed(1) : 0;
+                    });
+
+                    profileChartInstance.current = new window.Chart(profileChartRef.current, {
+                        type: 'radar',
+                        data: {
+                            labels: numericColumns,
+                            datasets: [{
+                                label: '平均能力值',
+                                data: averages,
+                                backgroundColor: 'rgba(59, 130, 246, 0.2)',
+                                borderColor: 'rgba(59, 130, 246, 1)',
+                                pointBackgroundColor: 'rgba(59, 130, 246, 1)',
+                                pointBorderColor: '#fff',
+                                pointHoverBackgroundColor: '#fff',
+                                pointHoverBorderColor: 'rgba(59, 130, 246, 1)'
+                            }]
+                        },
+                        options: {
+                            responsive: true,
+                            maintainAspectRatio: false,
+                            scales: {
+                                r: {
+                                    angleLines: { color: darkMode ? 'rgba(255, 255, 255, 0.1)' : 'rgba(0, 0, 0, 0.1)' },
+                                    grid: { color: darkMode ? 'rgba(255, 255, 255, 0.1)' : 'rgba(0, 0, 0, 0.1)' },
+                                    pointLabels: { color: darkMode ? '#cbd5e1' : '#475569', font: { size: 12 } },
+                                    ticks: { display: false }
+                                }
+                            },
+                            plugins: { legend: { display: false } }
+                        }
+                    });
+                }
+            }, [showProfile, searchResults, numericColumns, darkMode]);
 
             const handleSearch = () => {
                 setShowChart(false);
@@ -244,226 +417,302 @@
                 XLSX.writeFile(wb, fileName);
             };
 
-            const toggleColumn = (col) => {
-                setVisibleColumns(prev => prev.includes(col) ? prev.filter(c => c !== col) : [...prev, col]);
-            };
-
-            const toggleChartColumn = (col) => {
-                setSelectedChartColumns(prev => prev.includes(col) ? prev.filter(c => c !== col) : [...prev, col]);
-            };
+            const toggleColumn = (col) => setVisibleColumns(prev => prev.includes(col) ? prev.filter(c => c !== col) : [...prev, col]);
+            const toggleChartColumn = (col) => setSelectedChartColumns(prev => prev.includes(col) ? prev.filter(c => c !== col) : [...prev, col]);
 
             return (
-                <div className="min-h-screen bg-slate-50 text-slate-800 p-4 md:p-6 relative">
-                    
-                    {/* 新增：資安與隱私權說明彈窗 */}
-                    {showSecurityInfo && (
-                        <div className="fixed inset-0 bg-black/50 z-[100] flex items-center justify-center p-4">
-                            <div className="bg-white rounded-2xl p-6 max-w-2xl w-full max-h-[85vh] flex flex-col shadow-2xl animate-fade-in overflow-y-auto custom-scrollbar">
-                                <div className="flex justify-between items-center mb-4 pb-3 border-b border-slate-100">
-                                    <h3 className="text-xl font-bold text-emerald-700 flex items-center gap-2">
-                                        <i data-lucide="shield-check" className="w-6 h-6"></i>
-                                        資安與隱私權說明
-                                    </h3>
-                                    <button onClick={() => setShowSecurityInfo(false)} className="p-1 hover:bg-slate-100 rounded-full text-slate-400 transition-colors">
-                                        <i data-lucide="x" className="w-5 h-5"></i>
-                                    </button>
-                                </div>
-                                <div className="space-y-5 text-sm text-slate-600 leading-relaxed">
-                                    <div>
-                                        <h4 className="font-bold text-slate-800 text-base mb-1">1. 檔案「從未離開過您的電腦」</h4>
-                                        <p>本系統為「純前端網頁應用程式」。當您匯入成績檔案時，瀏覽器僅取得暫時的讀取權限，並在您的<b>電腦記憶體（RAM）內</b>進行解析與搜尋。整個過程<b>完全不會</b>將任何資料上傳至網路伺服器。即使您在使用過程中拔除網路線，系統依然能正常運作。</p>
+                <div className={`${darkMode ? 'dark' : ''}`}>
+                    {/* 將拖曳事件綁定在最外層，取代 window 事件 */}
+                    <div 
+                        className="min-h-screen bg-slate-50 dark:bg-slate-900 text-slate-800 dark:text-slate-200 p-4 md:p-6 relative transition-colors duration-300"
+                        onDragEnter={handleDragEnter}
+                        onDragOver={handleDragOver}
+                        onDragLeave={handleDragLeave}
+                        onDrop={handleDrop}
+                    >
+                        {/* 拖曳上傳覆蓋層 */}
+                        {isDragging && (
+                            <div className="fixed inset-0 bg-blue-600/90 dark:bg-blue-900/90 z-[200] flex flex-col items-center justify-center border-8 border-dashed border-white/50 dark:border-slate-400/50 text-white backdrop-blur-sm transition-all duration-200">
+                                <i data-lucide="upload-cloud" className="w-32 h-32 mb-6 animate-bounce opacity-90"></i>
+                                <h2 className="text-5xl font-bold mb-4 tracking-wider shadow-sm">放開滑鼠即可匯入</h2>
+                                <p className="text-xl opacity-90 bg-black/20 px-6 py-2 rounded-full">支援多個 .xlsx, .xls, .csv 檔案或整個資料夾拖曳</p>
+                            </div>
+                        )}
+
+                        {/* 360 度個人儀表板 Modal */}
+                        {showProfile && (
+                            <div className="fixed inset-0 bg-black/60 z-[100] flex items-center justify-center p-4 backdrop-blur-sm">
+                                <div className="bg-white dark:bg-slate-800 rounded-3xl p-6 md:p-8 max-w-5xl w-full max-h-[90vh] flex flex-col shadow-2xl animate-fade-in border border-slate-200 dark:border-slate-700">
+                                    <div className="flex justify-between items-center mb-6 border-b border-slate-100 dark:border-slate-700 pb-4">
+                                        <div className="flex items-center gap-4">
+                                            <div className="bg-indigo-100 dark:bg-indigo-900/50 p-3 rounded-2xl">
+                                                <i data-lucide="user-check" className="w-8 h-8 text-indigo-600 dark:text-indigo-400"></i>
+                                            </div>
+                                            <div>
+                                                <h3 className="text-2xl font-bold text-slate-900 dark:text-white">學生 360 綜合能力儀表板</h3>
+                                                <p className="text-slate-500 dark:text-slate-400 text-sm mt-1">基於檢索關鍵字：<span className="font-bold text-indigo-600 dark:text-indigo-400">{appliedSearchTerm}</span></p>
+                                            </div>
+                                        </div>
+                                        <button onClick={() => setShowProfile(false)} className="p-2 hover:bg-slate-100 dark:hover:bg-slate-700 rounded-full transition-colors">
+                                            <i data-lucide="x" className="w-6 h-6 text-slate-400"></i>
+                                        </button>
                                     </div>
-                                    <div>
-                                        <h4 className="font-bold text-slate-800 text-base mb-1">2. 「取得原始檔」是如何運作的？</h4>
-                                        <p>既然沒有上傳，為何還能下載檔案？當您匯入檔案時，瀏覽器會將該檔案暫存為「Blob (二進位物件)」。點擊下載時，系統是直接將這個暫存檔從您的記憶體中提取出來並存回硬碟，過程瞬間完成，不牽涉任何網路傳輸。</p>
+                                    
+                                    <div className="grid md:grid-cols-3 gap-8 flex-grow overflow-y-auto custom-scrollbar pr-2">
+                                        <div className="md:col-span-1 space-y-6">
+                                            <div className="bg-slate-50 dark:bg-slate-900/50 p-5 rounded-2xl border border-slate-100 dark:border-slate-700/50">
+                                                <h4 className="font-bold text-slate-700 dark:text-slate-300 text-sm mb-4 flex items-center gap-2">
+                                                    <i data-lucide="target" className="w-4 h-4 text-blue-500"></i> 歷年學科平均雷達圖
+                                                </h4>
+                                                {numericColumns.length > 2 ? (
+                                                    <div className="h-64 w-full">
+                                                        <canvas ref={profileChartRef}></canvas>
+                                                    </div>
+                                                ) : (
+                                                    <div className="h-32 flex items-center justify-center text-sm text-slate-400 text-center">
+                                                        可運算數值欄位不足<br/>無法繪製雷達圖
+                                                    </div>
+                                                )}
+                                            </div>
+                                            
+                                            <div className="grid grid-cols-2 gap-4">
+                                                <div className="bg-emerald-50 dark:bg-emerald-900/20 p-4 rounded-2xl border border-emerald-100 dark:border-emerald-800/50 text-center">
+                                                    <p className="text-xs text-emerald-600 dark:text-emerald-400 font-bold mb-1">總紀錄筆數</p>
+                                                    <p className="text-3xl font-black text-emerald-700 dark:text-emerald-300">{searchResults.length}</p>
+                                                </div>
+                                                <div className="bg-blue-50 dark:bg-blue-900/20 p-4 rounded-2xl border border-blue-100 dark:border-blue-800/50 text-center">
+                                                    <p className="text-xs text-blue-600 dark:text-blue-400 font-bold mb-1">橫跨檔案數</p>
+                                                    <p className="text-3xl font-black text-blue-700 dark:text-blue-300">
+                                                        {new Set(searchResults.map(r => r.fileName)).size}
+                                                    </p>
+                                                </div>
+                                            </div>
+                                        </div>
+
+                                        <div className="md:col-span-2">
+                                            <h4 className="font-bold text-slate-700 dark:text-slate-300 text-sm mb-4 flex items-center gap-2">
+                                                <i data-lucide="history" className="w-4 h-4 text-blue-500"></i> 歷程紀錄摘要
+                                            </h4>
+                                            <div className="space-y-3">
+                                                {searchResults.slice(0, 10).map((res, idx) => (
+                                                    <div key={idx} className="flex items-center gap-4 bg-slate-50 dark:bg-slate-900/50 p-3 rounded-xl border border-slate-100 dark:border-slate-700/50">
+                                                        <div className="bg-white dark:bg-slate-800 p-2 rounded-lg border border-slate-200 dark:border-slate-600 shadow-sm">
+                                                            <i data-lucide="file-spreadsheet" className="w-4 h-4 text-blue-600 dark:text-blue-400"></i>
+                                                        </div>
+                                                        <div className="flex-grow min-w-0">
+                                                            <p className="font-bold text-sm text-slate-800 dark:text-slate-200 truncate">{res.fileName}</p>
+                                                            <p className="text-xs text-slate-500 dark:text-slate-400 truncate">分頁：{res.sheetName} | 儲存：{res.lastModified}</p>
+                                                        </div>
+                                                    </div>
+                                                ))}
+                                                {searchResults.length > 10 && (
+                                                    <p className="text-center text-xs text-slate-400 mt-4 bg-slate-50 dark:bg-slate-900/50 py-2 rounded-lg">
+                                                        ...以及其他 {searchResults.length - 10} 筆紀錄，詳見主畫面。
+                                                    </p>
+                                                )}
+                                            </div>
+                                        </div>
                                     </div>
-                                    <div className="bg-amber-50 border border-amber-200 p-4 rounded-xl mt-4">
-                                        <h4 className="font-bold text-amber-800 text-base mb-2 flex items-center gap-1.5">
-                                            <i data-lucide="alert-triangle" className="w-4 h-4"></i> 唯一需要注意的資安事項
-                                        </h4>
-                                        <ul className="list-disc pl-5 space-y-2 text-amber-800">
-                                            <li><b>公用電腦風險：</b> 若您在學校的公用電腦使用本系統，匯入資料後若人離開座位且未關閉網頁，下一個使用者可能會看到您保留在畫面上的搜尋結果。</li>
-                                            <li><b>安全防護作法：</b> 使用完畢後，請務必點擊左側的「全部清除」按鈕，或<b>直接關閉本網頁的分頁</b>。只要網頁一關，記憶體即刻清空，資料便徹底消失，不留痕跡。</li>
-                                        </ul>
+                                    <div className="mt-6 pt-4 border-t border-slate-100 dark:border-slate-700 flex justify-end">
+                                        <button onClick={() => setShowProfile(false)} className="px-6 py-2.5 bg-slate-900 dark:bg-blue-600 text-white rounded-xl font-bold transition-colors">
+                                            返回搜尋列表
+                                        </button>
                                     </div>
-                                </div>
-                                <div className="mt-6 pt-4 border-t border-slate-100 flex justify-end">
-                                    <button onClick={() => setShowSecurityInfo(false)} className="px-6 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl font-bold transition-colors shadow-sm">
-                                        我了解了，安心使用
-                                    </button>
                                 </div>
                             </div>
-                        </div>
-                    )}
+                        )}
 
-                    {/* 確認清除彈窗 */}
-                    {showClearConfirm && (
-                        <div className="fixed inset-0 bg-black/50 z-[100] flex items-center justify-center p-4">
-                            <div className="bg-white rounded-2xl p-6 max-w-sm w-full shadow-2xl animate-fade-in">
-                                <h3 className="text-lg font-bold text-red-600 mb-2">確認清除資料？</h3>
-                                <p className="text-slate-500 text-sm mb-6">這將移除所有已載入的檔案。您之後需要重新匯入。</p>
-                                <div className="flex gap-3">
-                                    <button onClick={() => setShowClearConfirm(false)} className="flex-1 py-2 bg-slate-100 rounded-xl font-medium">取消</button>
-                                    <button onClick={() => { setParsedData([]); setSearchResults([]); setHasSearched(false); setShowClearConfirm(false); setShowChart(false); setSelectedChartColumns([]); }} className="flex-1 py-2 bg-red-600 text-white rounded-xl font-medium">確定清除</button>
+                        {/* 資安與隱私權說明彈窗 */}
+                        {showSecurityInfo && (
+                            <div className="fixed inset-0 bg-black/50 z-[100] flex items-center justify-center p-4 backdrop-blur-sm">
+                                <div className="bg-white dark:bg-slate-800 rounded-3xl p-6 max-w-2xl w-full max-h-[85vh] flex flex-col shadow-2xl animate-fade-in border border-slate-200 dark:border-slate-700 overflow-y-auto custom-scrollbar">
+                                    <div className="flex justify-between items-center mb-4 pb-3 border-b border-slate-100 dark:border-slate-700">
+                                        <h3 className="text-xl font-bold text-emerald-700 dark:text-emerald-400 flex items-center gap-2">
+                                            <i data-lucide="shield-check" className="w-6 h-6"></i> 資安與隱私權說明
+                                        </h3>
+                                        <button onClick={() => setShowSecurityInfo(false)} className="p-1 hover:bg-slate-100 dark:hover:bg-slate-700 rounded-full transition-colors">
+                                            <i data-lucide="x" className="w-5 h-5"></i>
+                                        </button>
+                                    </div>
+                                    <div className="space-y-5 text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+                                        <div>
+                                            <h4 className="font-bold text-slate-800 dark:text-slate-100 text-base mb-1">1. 檔案「從未離開過您的電腦」</h4>
+                                            <p>本系統為「純前端網頁應用程式」。匯入成績時，僅在您的<b>電腦記憶體（RAM）內</b>進行解析。整個過程<b>完全不會</b>將任何資料上傳伺服器。</p>
+                                        </div>
+                                        <div className="bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-700/50 p-4 rounded-xl mt-4">
+                                            <h4 className="font-bold text-amber-800 dark:text-amber-400 text-base mb-2 flex items-center gap-1.5">
+                                                <i data-lucide="alert-triangle" className="w-4 h-4"></i> 公用電腦安全須知
+                                            </h4>
+                                            <ul className="list-disc pl-5 space-y-2 text-amber-800 dark:text-amber-300">
+                                                <li>使用完畢後，請點擊「全部清除」或<b>直接關閉網頁</b>。記憶體即刻清空，資料便徹底消失。</li>
+                                            </ul>
+                                        </div>
+                                    </div>
+                                    <div className="mt-6 pt-4 border-t border-slate-100 dark:border-slate-700 flex justify-end">
+                                        <button onClick={() => setShowSecurityInfo(false)} className="px-6 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl font-bold transition-colors shadow-sm">
+                                            我了解了，安心使用
+                                        </button>
+                                    </div>
                                 </div>
                             </div>
-                        </div>
-                    )}
+                        )}
 
-                    {showColumnConfig && (
-                        <div className="fixed inset-0 bg-black/50 z-[100] flex items-center justify-center p-4">
-                            <div className="bg-white rounded-2xl p-6 max-w-2xl w-full max-h-[80vh] flex flex-col shadow-2xl animate-fade-in">
-                                <div className="flex justify-between items-center mb-4">
-                                    <h3 className="text-lg font-bold">欄位顯示設定</h3>
-                                    <button onClick={() => setShowColumnConfig(false)} className="p-1 hover:bg-slate-100 rounded-full text-slate-400"><i data-lucide="x"></i></button>
-                                </div>
-                                <p className="text-xs text-slate-400 mb-4">勾選欲顯示的欄位，取消勾選將在搜尋結果中隱藏。</p>
-                                <div className="flex-grow overflow-y-auto grid grid-cols-2 md:grid-cols-3 gap-2 p-1 custom-scrollbar">
-                                    {allPossibleColumns.map(col => (
-                                        <label key={col} className="flex items-center gap-2 p-2 hover:bg-slate-50 rounded-lg cursor-pointer border border-transparent hover:border-slate-200 transition-all">
-                                            <input type="checkbox" checked={visibleColumns.includes(col)} onChange={() => toggleColumn(col)} className="w-4 h-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500" />
-                                            <span className="text-sm truncate" title={col}>{col}</span>
-                                        </label>
-                                    ))}
-                                </div>
-                                <div className="mt-6 flex gap-3">
-                                    <button onClick={() => setVisibleColumns(allPossibleColumns)} className="text-xs text-blue-600 font-medium">全選</button>
-                                    <button onClick={() => setVisibleColumns([])} className="text-xs text-slate-400 font-medium">全不選</button>
-                                    <div className="flex-grow"></div>
-                                    <button onClick={() => setShowColumnConfig(false)} className="px-6 py-2 bg-slate-900 text-white rounded-xl font-medium">完成</button>
+                        {/* 欄位設定彈窗 */}
+                        {showColumnConfig && (
+                            <div className="fixed inset-0 bg-black/50 z-[100] flex items-center justify-center p-4 backdrop-blur-sm">
+                                <div className="bg-white dark:bg-slate-800 rounded-3xl p-6 max-w-2xl w-full max-h-[80vh] flex flex-col shadow-2xl animate-fade-in border border-slate-200 dark:border-slate-700">
+                                    <div className="flex justify-between items-center mb-4">
+                                        <h3 className="text-lg font-bold">欄位顯示設定</h3>
+                                        <button onClick={() => setShowColumnConfig(false)} className="p-1 hover:bg-slate-100 dark:hover:bg-slate-700 rounded-full"><i data-lucide="x"></i></button>
+                                    </div>
+                                    <p className="text-xs text-slate-500 dark:text-slate-400 mb-4">勾選欲顯示的欄位，取消勾選將在搜尋結果中隱藏。</p>
+                                    <div className="flex-grow overflow-y-auto grid grid-cols-2 md:grid-cols-3 gap-2 p-1 custom-scrollbar">
+                                        {allPossibleColumns.map(col => (
+                                            <label key={col} className="flex items-center gap-2 p-2 hover:bg-slate-50 dark:hover:bg-slate-700/50 rounded-lg cursor-pointer border border-transparent hover:border-slate-200 dark:hover:border-slate-600 transition-all">
+                                                <input type="checkbox" checked={visibleColumns.includes(col)} onChange={() => toggleColumn(col)} className="w-4 h-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500" />
+                                                <span className="text-sm truncate" title={col}>{col}</span>
+                                            </label>
+                                        ))}
+                                    </div>
+                                    <div className="mt-6 flex gap-3">
+                                        <button onClick={() => setVisibleColumns(allPossibleColumns)} className="text-xs text-blue-600 dark:text-blue-400 font-medium">全選</button>
+                                        <button onClick={() => setVisibleColumns([])} className="text-xs text-slate-500 dark:text-slate-400 font-medium">全不選</button>
+                                        <div className="flex-grow"></div>
+                                        <button onClick={() => setShowColumnConfig(false)} className="px-6 py-2 bg-slate-900 dark:bg-blue-600 text-white rounded-xl font-medium">完成</button>
+                                    </div>
                                 </div>
                             </div>
-                        </div>
-                    )}
+                        )}
 
-                    <div className="max-w-6xl mx-auto space-y-6">
-                        <header className="bg-white p-6 rounded-3xl shadow-sm border border-slate-200 flex flex-col md:flex-row md:items-center justify-between gap-4">
+                        <header className="bg-white dark:bg-slate-800 p-6 rounded-3xl shadow-sm border border-slate-200 dark:border-slate-700 flex flex-col md:flex-row md:items-center justify-between gap-4 transition-colors">
                             <div className="flex items-center gap-4">
-                                <div className="bg-blue-600 p-2.5 rounded-2xl shadow-lg shadow-blue-200">
+                                <div className="bg-blue-600 p-2.5 rounded-2xl shadow-lg shadow-blue-200 dark:shadow-none">
                                     <i data-lucide="file-spreadsheet" className="text-white w-6 h-6"></i>
                                 </div>
                                 <div>
-                                    <h1 className="text-2xl font-bold text-slate-900 tracking-tight">跨年度學生成績搜尋系統</h1>
-                                    <div className="flex items-center gap-2 text-slate-400 text-xs mt-1">
-                                        {/* 修改為可點擊的按鈕以開啟資安說明 */}
-                                        <button 
-                                            onClick={() => setShowSecurityInfo(true)}
-                                            className="flex items-center gap-1 hover:text-emerald-600 transition-colors cursor-pointer bg-emerald-50 hover:bg-emerald-100 text-emerald-600 px-2 py-0.5 rounded-md border border-emerald-100"
-                                            title="點擊查看詳細資安說明"
-                                        >
+                                    <h1 className="text-2xl font-bold text-slate-900 dark:text-white tracking-tight flex items-center gap-3">
+                                        跨年度學生成績搜尋系統
+                                    </h1>
+                                    <div className="flex items-center gap-2 text-slate-500 dark:text-slate-400 text-xs mt-1">
+                                        <button onClick={() => setShowSecurityInfo(true)} className="flex items-center gap-1 hover:text-emerald-600 dark:hover:text-emerald-400 transition-colors cursor-pointer bg-emerald-50 dark:bg-emerald-900/30 text-emerald-600 dark:text-emerald-400 px-2 py-0.5 rounded-md border border-emerald-100 dark:border-emerald-800/50">
                                             <i data-lucide="shield-check" className="w-3 h-3"></i> 
                                             <span className="font-bold tracking-wide">本地運算資安無虞</span>
                                             <i data-lucide="info" className="w-3 h-3 ml-0.5 opacity-70"></i>
                                         </button>
-                                        <span className="w-1 h-1 bg-slate-200 rounded-full"></span>
-                                        <span>支援 .xlsx, .xls, .csv</span>
+                                        <span className="w-1 h-1 bg-slate-300 dark:bg-slate-600 rounded-full"></span>
+                                        <span>支援直接拖曳資料夾匯入</span>
                                     </div>
                                 </div>
                             </div>
+                            
+                            <button 
+                                onClick={() => setDarkMode(!darkMode)} 
+                                className="w-10 h-10 flex items-center justify-center rounded-xl bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-amber-400 hover:bg-slate-200 dark:hover:bg-slate-600 transition-colors shadow-inner"
+                                title={darkMode ? "切換至淺色模式" : "切換至深色護眼模式"}
+                            >
+                                {darkMode ? <i data-lucide="sun" className="w-5 h-5"></i> : <i data-lucide="moon" className="w-5 h-5"></i>}
+                            </button>
                         </header>
 
                         <div className="grid lg:grid-cols-4 gap-6">
                             <div className="lg:col-span-1 space-y-4">
-                                <div className="bg-white p-5 rounded-3xl border border-slate-200 shadow-sm">
-                                    <h2 className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-4">資料管理</h2>
+                                <div className="bg-white dark:bg-slate-800 p-5 rounded-3xl border border-slate-200 dark:border-slate-700 shadow-sm transition-colors">
+                                    <h2 className="text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-widest mb-4">資料管理</h2>
                                     <div className="space-y-2.5">
-                                        <button onClick={() => fileInputRef.current.click()} className="w-full flex items-center justify-center gap-2 bg-slate-50 border border-slate-200 py-3 rounded-2xl hover:bg-white hover:border-blue-300 transition-all text-sm font-semibold">
+                                        <button onClick={() => fileInputRef.current.click()} className="w-full flex items-center justify-center gap-2 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 py-3 rounded-2xl hover:bg-white dark:hover:bg-slate-800 transition-all text-sm font-semibold">
                                             <i data-lucide="upload-cloud" className="w-4 h-4"></i> 選擇檔案
                                         </button>
                                         <input type="file" multiple accept=".xlsx, .xls, .csv" className="hidden" ref={fileInputRef} onChange={(e) => processFiles(Array.from(e.target.files))} />
                                         
-                                        <button onClick={() => folderInputRef.current.click()} className="w-full flex items-center justify-center gap-2 bg-blue-50 text-blue-700 py-3 rounded-2xl hover:bg-blue-600 hover:text-white transition-all text-sm font-bold">
-                                            <i data-lucide="folder-search" className="w-4 h-4"></i> 匯入整年資料夾
+                                        <button onClick={() => folderInputRef.current.click()} className="w-full flex items-center justify-center gap-2 bg-blue-50 dark:bg-blue-900/30 text-blue-700 dark:text-blue-400 border border-transparent dark:border-blue-800/50 py-3 rounded-2xl hover:bg-blue-100 dark:hover:bg-blue-900/50 transition-all text-sm font-bold">
+                                            <i data-lucide="folder-search" className="w-4 h-4"></i> 匯入資料夾
                                         </button>
                                         <input type="file" webkitdirectory="" directory="" className="hidden" ref={folderInputRef} onChange={(e) => processFiles(Array.from(e.target.files))} />
+                                        
+                                        <p className="text-[10px] text-center text-slate-400 mt-2">✨ 提示：您可以直接將資料夾拖曳到網頁上</p>
                                     </div>
 
                                     {parsedData.length > 0 && (
-                                        <div className="mt-4 pt-4 border-t border-slate-100 flex justify-between items-center">
-                                            <span className="text-xs font-bold text-slate-400">已載入 {parsedData.length} 檔案</span>
-                                            <button onClick={() => setShowClearConfirm(true)} className="text-xs text-red-400 hover:text-red-600 flex items-center gap-1 font-medium"><i data-lucide="trash-2" className="w-3 h-3"></i> 清除</button>
+                                        <div className="mt-4 pt-4 border-t border-slate-100 dark:border-slate-700 flex justify-between items-center">
+                                            <span className="text-xs font-bold text-slate-500 dark:text-slate-400">已載入 {parsedData.length} 檔案</span>
+                                            <button onClick={() => setShowClearConfirm(true)} className="text-xs text-red-500 hover:text-red-600 dark:hover:text-red-400 flex items-center gap-1 font-medium bg-red-50 dark:bg-red-900/20 px-2 py-1 rounded-md"><i data-lucide="trash-2" className="w-3 h-3"></i> 清除</button>
                                         </div>
                                     )}
                                 </div>
 
-                                <div className={`bg-white p-5 rounded-3xl border border-slate-200 shadow-sm transition-all ${parsedData.length === 0 ? 'opacity-40 grayscale pointer-events-none' : ''}`}>
-                                    <h2 className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-4 flex justify-between items-center">
+                                <div className={`bg-white dark:bg-slate-800 p-5 rounded-3xl border border-slate-200 dark:border-slate-700 shadow-sm transition-all ${parsedData.length === 0 ? 'opacity-40 grayscale pointer-events-none' : ''}`}>
+                                    <h2 className="text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-widest mb-4 flex justify-between items-center">
                                         <span>精確檢索</span>
-                                        <button onClick={() => setShowColumnConfig(true)} className="text-blue-600 hover:bg-blue-50 px-2 py-1 rounded-lg transition-colors flex items-center gap-1">
+                                        <button onClick={() => setShowColumnConfig(true)} className="text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-slate-700 px-2 py-1 rounded-lg transition-colors flex items-center gap-1">
                                             <i data-lucide="settings-2" className="w-3 h-3"></i> 欄位設定
                                         </button>
                                     </h2>
                                     <div className="space-y-3">
-                                        <select className="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs outline-none focus:ring-2 focus:ring-blue-500" value={filterFile} onChange={(e) => setFilterFile(e.target.value)}>
+                                        <select className="w-full px-3 py-2.5 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-xs outline-none focus:ring-2 focus:ring-blue-500 text-slate-700 dark:text-slate-200" value={filterFile} onChange={(e) => setFilterFile(e.target.value)}>
                                             <option value="">所有檔案</option>
                                             {uniqueFiles.map(f => <option key={f} value={f}>{f}</option>)}
                                         </select>
-                                        <select className="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs outline-none focus:ring-2 focus:ring-blue-500" value={filterSheet} onChange={(e) => setFilterSheet(e.target.value)}>
+                                        <select className="w-full px-3 py-2.5 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-xs outline-none focus:ring-2 focus:ring-blue-500 text-slate-700 dark:text-slate-200" value={filterSheet} onChange={(e) => setFilterSheet(e.target.value)}>
                                             <option value="">所有分頁 (Sheet)</option>
                                             {uniqueSheets.map(s => <option key={s} value={s}>{s}</option>)}
                                         </select>
-                                        <input type="text" placeholder="關鍵字 (姓名/學號/成績...)" className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none text-sm" value={searchTerm} onChange={(e) => setSearchTerm(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && handleSearch()} />
-                                        <button onClick={handleSearch} className="w-full bg-slate-900 text-white py-3.5 rounded-2xl hover:bg-black transition-all font-bold shadow-lg shadow-slate-200">搜尋資料</button>
+                                        <input type="text" placeholder="關鍵字 (姓名/學號/成績...)" className="w-full px-4 py-3 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none text-sm text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-500" value={searchTerm} onChange={(e) => setSearchTerm(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && handleSearch()} />
+                                        <button onClick={handleSearch} className="w-full bg-slate-900 dark:bg-blue-600 text-white py-3.5 rounded-2xl hover:bg-black dark:hover:bg-blue-700 transition-all font-bold shadow-lg shadow-slate-200 dark:shadow-none">搜尋資料</button>
                                     </div>
                                 </div>
                             </div>
 
                             <div className="lg:col-span-3">
-                                <div className="bg-white rounded-3xl border border-slate-200 min-h-[600px] flex flex-col relative overflow-hidden shadow-sm">
+                                <div className="bg-white dark:bg-slate-800 rounded-3xl border border-slate-200 dark:border-slate-700 min-h-[600px] flex flex-col relative overflow-hidden shadow-sm transition-colors">
                                     {isProcessing && (
-                                        <div className="absolute inset-0 bg-white/95 z-20 flex flex-col items-center justify-center p-8">
+                                        <div className="absolute inset-0 bg-white/95 dark:bg-slate-800/95 z-20 flex flex-col items-center justify-center p-8 backdrop-blur-sm">
                                             <div className="w-12 h-12 border-4 border-blue-600/20 border-t-blue-600 rounded-full animate-spin mb-4"></div>
-                                            <h3 className="font-bold text-lg">正在解析：{processStatus.current} / {processStatus.total}</h3>
-                                            <p className="text-xs text-slate-400 mt-2 truncate max-w-xs italic">{processStatus.name}</p>
+                                            <h3 className="font-bold text-lg dark:text-white">正在解析資料，請稍候...</h3>
+                                            <p className="text-xs text-slate-500 dark:text-slate-400 mt-2">進度：{processStatus.current} / {processStatus.total}</p>
+                                            <p className="text-xs text-slate-400 dark:text-slate-500 mt-1 truncate max-w-xs italic">{processStatus.name}</p>
                                         </div>
                                     )}
 
-                                    <div className="p-5 border-b bg-slate-50/30 flex flex-wrap justify-between items-center gap-3">
+                                    <div className="p-5 border-b border-slate-100 dark:border-slate-700 bg-slate-50/30 dark:bg-slate-900/30 flex flex-wrap justify-between items-center gap-3">
                                         <div className="flex items-center gap-2">
-                                            <h3 className="font-bold text-slate-700">查詢結果</h3>
-                                            {hasSearched && <span className="bg-blue-100 text-blue-700 px-2.5 py-0.5 rounded-full text-[10px] font-bold">FOUND {searchResults.length}</span>}
+                                            <h3 className="font-bold text-slate-700 dark:text-slate-200">查詢結果</h3>
+                                            {hasSearched && <span className="bg-blue-100 dark:bg-blue-900/50 text-blue-700 dark:text-blue-300 px-2.5 py-0.5 rounded-full text-[10px] font-bold">FOUND {searchResults.length}</span>}
                                         </div>
                                         <div className="flex items-center gap-2 ml-auto">
+                                            {hasSearched && searchResults.length > 0 && (
+                                                <button onClick={() => setShowProfile(true)} className="flex items-center gap-1.5 bg-indigo-50 dark:bg-indigo-900/30 text-indigo-700 dark:text-indigo-400 border border-indigo-200 dark:border-indigo-800/50 px-4 py-1.5 rounded-xl text-xs font-bold hover:bg-indigo-600 hover:text-white transition-all shadow-sm">
+                                                    <i data-lucide="user-check" className="w-3.5 h-3.5"></i> 360° 儀表板
+                                                </button>
+                                            )}
                                             {hasSearched && searchResults.length > 0 && numericColumns.length > 0 && (
-                                                <button onClick={() => setShowChart(!showChart)} className={`flex items-center gap-1.5 px-4 py-1.5 rounded-xl text-xs font-bold transition-all border ${showChart ? 'bg-blue-600 text-white border-blue-600 shadow-md shadow-blue-200' : 'bg-white text-blue-600 border-blue-200 hover:bg-blue-50'}`}>
+                                                <button onClick={() => setShowChart(!showChart)} className={`flex items-center gap-1.5 px-4 py-1.5 rounded-xl text-xs font-bold transition-all border ${showChart ? 'bg-blue-600 text-white border-blue-600 shadow-md' : 'bg-white dark:bg-slate-800 text-blue-600 dark:text-blue-400 border-blue-200 dark:border-blue-800 hover:bg-blue-50 dark:hover:bg-slate-700'}`}>
                                                     <i data-lucide="line-chart" className="w-3.5 h-3.5"></i> 趨勢圖表
                                                 </button>
                                             )}
                                             {hasSearched && searchResults.length > 0 && (
-                                                <button onClick={exportReport} className="flex items-center gap-1.5 bg-emerald-50 text-emerald-700 border border-emerald-200 px-4 py-1.5 rounded-xl text-xs font-bold hover:bg-emerald-600 hover:text-white transition-all shadow-sm shadow-emerald-100">
+                                                <button onClick={exportReport} className="flex items-center gap-1.5 bg-emerald-50 dark:bg-emerald-900/30 text-emerald-700 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800/50 px-4 py-1.5 rounded-xl text-xs font-bold hover:bg-emerald-600 hover:text-white transition-all shadow-sm">
                                                     <i data-lucide="file-down" className="w-3.5 h-3.5"></i> 匯出報表
                                                 </button>
                                             )}
                                         </div>
                                     </div>
 
-                                    {/* 圖表顯示區域 */}
                                     {showChart && (
-                                        <div className="bg-slate-50/50 border-b border-slate-100 p-5 animate-fade-in">
+                                        <div className="bg-slate-50/50 dark:bg-slate-900/50 border-b border-slate-100 dark:border-slate-700 p-5 animate-fade-in">
                                             <div className="mb-4">
-                                                <p className="text-[11px] font-bold text-slate-500 uppercase tracking-wider mb-2 flex items-center gap-1.5">
+                                                <p className="text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-2 flex items-center gap-1.5">
                                                     <i data-lucide="mouse-pointer-click" className="w-3 h-3"></i> 選擇要繪製的成績科目：
                                                 </p>
                                                 <div className="flex flex-wrap gap-2">
                                                     {numericColumns.map(col => (
-                                                        <label key={col} className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs cursor-pointer border transition-all ${selectedChartColumns.includes(col) ? 'bg-blue-100 border-blue-300 text-blue-800 font-bold shadow-sm' : 'bg-white border-slate-200 text-slate-600 hover:border-slate-300'}`}>
+                                                        <label key={col} className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs cursor-pointer border transition-all ${selectedChartColumns.includes(col) ? 'bg-blue-100 dark:bg-blue-900/50 border-blue-300 dark:border-blue-700 text-blue-800 dark:text-blue-300 font-bold shadow-sm' : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-slate-300 dark:hover:border-slate-500'}`}>
                                                             <input type="checkbox" className="hidden" checked={selectedChartColumns.includes(col)} onChange={() => toggleChartColumn(col)} />
                                                             {col}
                                                         </label>
                                                     ))}
                                                 </div>
-                                                {selectedChartColumns.length === 0 && (
-                                                    <p className="text-xs text-amber-600 mt-2 bg-amber-50 inline-block px-2 py-1 rounded">
-                                                        請點擊上方標籤，選擇您想要查看折線圖的科目欄位。
-                                                    </p>
-                                                )}
-                                                {searchResults.length > 20 && (
-                                                    <p className="text-[10px] text-slate-400 mt-2">
-                                                        *提示：為確保圖表易讀，建議您在左側精確搜尋「單一學生」的姓名或學號。
-                                                    </p>
-                                                )}
                                             </div>
-                                            <div className="h-64 w-full bg-white rounded-xl border border-slate-100 p-2 shadow-inner">
+                                            <div className="h-64 w-full bg-white dark:bg-slate-850 rounded-xl border border-slate-100 dark:border-slate-700 p-2 shadow-inner">
                                                 <canvas ref={chartCanvasRef}></canvas>
                                             </div>
                                         </div>
@@ -471,31 +720,31 @@
 
                                     <div className="flex-grow p-5 overflow-y-auto max-h-[750px] custom-scrollbar space-y-4">
                                         {hasSearched && searchResults.map((result, idx) => (
-                                            <div key={idx} className="border border-slate-100 rounded-2xl overflow-hidden hover:border-blue-200 hover:shadow-md transition-all animate-fade-in" style={{animationDelay: `${Math.min(idx * 0.05, 1)}s`}}>
-                                                <div className="bg-slate-50/50 px-4 py-3 flex flex-col sm:flex-row justify-between sm:items-center border-b border-slate-100 gap-3">
+                                            <div key={idx} className="border border-slate-100 dark:border-slate-700 rounded-2xl overflow-hidden hover:border-blue-200 dark:hover:border-slate-500 hover:shadow-md transition-all animate-fade-in" style={{animationDelay: `${Math.min(idx * 0.05, 1)}s`}}>
+                                                <div className="bg-slate-50/50 dark:bg-slate-900/50 px-4 py-3 flex flex-col sm:flex-row justify-between sm:items-center border-b border-slate-100 dark:border-slate-700 gap-3">
                                                     <div className="flex flex-col">
                                                         <div className="flex items-center gap-2">
                                                             <i data-lucide="file-text" className="w-4 h-4 text-blue-500"></i>
-                                                            <span className="text-slate-700 font-bold text-sm">{result.fileName}</span>
-                                                            <span className="bg-white border border-slate-200 px-2 py-0.5 rounded-lg text-slate-500 text-[10px] font-medium">{result.sheetName}</span>
+                                                            <span className="text-slate-700 dark:text-slate-200 font-bold text-sm">{result.fileName}</span>
+                                                            <span className="bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-600 px-2 py-0.5 rounded-lg text-slate-500 dark:text-slate-400 text-[10px] font-medium">{result.sheetName}</span>
                                                         </div>
-                                                        <span className="text-[10px] text-slate-400 mt-0.5 ml-6">最後儲存：{result.lastModified}</span>
+                                                        <span className="text-[10px] text-slate-400 dark:text-slate-500 mt-0.5 ml-6">路徑：{result.filePath}</span>
                                                     </div>
                                                     <button onClick={() => {
                                                         const url = URL.createObjectURL(result.fileObj);
                                                         const a = document.createElement('a'); a.href = url; a.download = result.fileName; a.click();
                                                         URL.revokeObjectURL(url);
-                                                    }} className="text-[10px] text-slate-400 hover:text-blue-600 flex items-center gap-1 self-end sm:self-center font-medium bg-white px-2 py-1 rounded-lg border border-slate-100 hover:border-blue-100 transition-all shadow-sm">
+                                                    }} className="text-[10px] text-slate-500 dark:text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 flex items-center gap-1 self-end sm:self-center font-medium bg-white dark:bg-slate-800 px-2 py-1 rounded-lg border border-slate-100 dark:border-slate-600 hover:border-blue-100 dark:hover:border-slate-500 transition-all shadow-sm">
                                                         <i data-lucide="external-link" className="w-3 h-3"></i> 取得原始檔
                                                     </button>
                                                 </div>
-                                                <div className="p-4 grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-y-4 gap-x-6">
+                                                <div className="p-4 grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-y-4 gap-x-6 bg-white dark:bg-slate-800">
                                                     {Object.entries(result.data)
                                                         .filter(([k]) => visibleColumns.includes(k))
                                                         .map(([k, v], i) => (
                                                         <div key={i} className="flex flex-col min-w-0">
-                                                            <span className="text-[10px] text-slate-400 font-bold mb-0.5 truncate">{k}</span>
-                                                            <span className="text-sm font-semibold text-slate-700 truncate">
+                                                            <span className="text-[10px] text-slate-400 dark:text-slate-500 font-bold mb-0.5 truncate">{k}</span>
+                                                            <span className="text-sm font-semibold text-slate-700 dark:text-slate-200 truncate">
                                                                 <HighlightText text={v !== "" ? String(v) : "-"} highlight={appliedSearchTerm} />
                                                             </span>
                                                         </div>
@@ -504,15 +753,16 @@
                                             </div>
                                         ))}
                                         {!hasSearched && parsedData.length === 0 && (
-                                            <div className="text-center py-40 text-slate-300">
-                                                <div className="bg-slate-50 w-20 h-20 rounded-full flex items-center justify-center mx-auto mb-4 border border-slate-100">
-                                                    <i data-lucide="database" className="w-10 h-10 opacity-20"></i>
+                                            <div className="text-center py-40 text-slate-400 dark:text-slate-500">
+                                                <div className="bg-slate-50 dark:bg-slate-900 w-24 h-24 rounded-full flex items-center justify-center mx-auto mb-6 border border-slate-100 dark:border-slate-800">
+                                                    <i data-lucide="mouse-pointer-2" className="w-10 h-10 opacity-40"></i>
                                                 </div>
-                                                <p className="text-sm font-medium">請先匯入 Excel 資料以開始搜尋</p>
+                                                <p className="text-base font-bold text-slate-600 dark:text-slate-300 mb-2">拖曳資料夾至此，或點擊左側按鈕匯入</p>
+                                                <p className="text-sm">支援 .xlsx, .xls, .csv 格式與遞迴資料夾讀取</p>
                                             </div>
                                         )}
                                         {hasSearched && searchResults.length === 0 && (
-                                            <div className="text-center py-40 text-slate-300">
+                                            <div className="text-center py-40 text-slate-400">
                                                 <p className="text-sm font-medium">查無符合關鍵字「{appliedSearchTerm}」的資料</p>
                                             </div>
                                         )}
