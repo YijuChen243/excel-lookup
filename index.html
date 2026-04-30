@@ -530,28 +530,33 @@
                                         <h3 className="text-xl font-bold text-emerald-700 dark:text-emerald-400 flex items-center gap-2">
                                             <i data-lucide="shield-check" className="w-6 h-6"></i> 資安與隱私權說明
                                         </h3>
-                                        <button onClick={() => setShowSecurityInfo(false)} className="p-1 hover:bg-slate-100 dark:hover:bg-slate-700 rounded-full transition-colors">
-                                            <i data-lucide="x" className="w-5 h-5"></i>
-                                        </button>
+                                        <button onClick={() => setShowSecurityInfo(false)} className="p-1 hover:bg-slate-100 rounded-full text-slate-400 transition-colors">
+                                        <i data-lucide="x" className="w-5 h-5"></i>
+                                    </button>
+                                </div>
+                                <div className="space-y-5 text-sm text-slate-600 leading-relaxed">
+                                    <div>
+                                        <h4 className="font-bold text-slate-800 text-base mb-1">1. 檔案「從未離開過您的電腦」</h4>
+                                        <p>本系統為「純前端網頁應用程式」。當您匯入成績檔案時，瀏覽器僅取得暫時的讀取權限，並在您的<b>電腦記憶體（RAM）內</b>進行解析與搜尋。整個過程<b>完全不會</b>將任何資料上傳至網路伺服器。即使您在使用過程中拔除網路線，系統依然能正常運作。</p>
                                     </div>
-                                    <div className="space-y-5 text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
-                                        <div>
-                                            <h4 className="font-bold text-slate-800 dark:text-slate-100 text-base mb-1">1. 檔案「從未離開過您的電腦」</h4>
-                                            <p>本系統為「純前端網頁應用程式」。匯入成績時，僅在您的<b>電腦記憶體（RAM）內</b>進行解析。整個過程<b>完全不會</b>將任何資料上傳伺服器。</p>
-                                        </div>
-                                        <div className="bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-700/50 p-4 rounded-xl mt-4">
-                                            <h4 className="font-bold text-amber-800 dark:text-amber-400 text-base mb-2 flex items-center gap-1.5">
-                                                <i data-lucide="alert-triangle" className="w-4 h-4"></i> 公用電腦安全須知
-                                            </h4>
-                                            <ul className="list-disc pl-5 space-y-2 text-amber-800 dark:text-amber-300">
-                                                <li>使用完畢後，請點擊「全部清除」或<b>直接關閉網頁</b>。記憶體即刻清空，資料便徹底消失。</li>
-                                            </ul>
-                                        </div>
+                                    <div>
+                                        <h4 className="font-bold text-slate-800 text-base mb-1">2. 「取得原始檔」是如何運作的？</h4>
+                                        <p>既然沒有上傳，為何還能下載檔案？當您匯入檔案時，瀏覽器會將該檔案暫存為「Blob (二進位物件)」。點擊下載時，系統是直接將這個暫存檔從您的記憶體中提取出來並存回硬碟，過程瞬間完成，不牽涉任何網路傳輸。</p>
                                     </div>
-                                    <div className="mt-6 pt-4 border-t border-slate-100 dark:border-slate-700 flex justify-end">
-                                        <button onClick={() => setShowSecurityInfo(false)} className="px-6 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl font-bold transition-colors shadow-sm">
-                                            我了解了，安心使用
-                                        </button>
+                                    <div className="bg-amber-50 border border-amber-200 p-4 rounded-xl mt-4">
+                                        <h4 className="font-bold text-amber-800 text-base mb-2 flex items-center gap-1.5">
+                                            <i data-lucide="alert-triangle" className="w-4 h-4"></i> 唯一需要注意的資安事項
+                                        </h4>
+                                        <ul className="list-disc pl-5 space-y-2 text-amber-800">
+                                            <li><b>公用電腦風險：</b> 若您在學校的公用電腦使用本系統，匯入資料後若人離開座位且未關閉網頁，下一個使用者可能會看到您保留在畫面上的搜尋結果。</li>
+                                            <li><b>安全防護作法：</b> 使用完畢後，請務必點擊左側的「全部清除」按鈕，或<b>直接關閉本網頁的分頁</b>。只要網頁一關，記憶體即刻清空，資料便徹底消失，不留痕跡。</li>
+                                        </ul>
+                                    </div>
+                                </div>
+                                <div className="mt-6 pt-4 border-t border-slate-100 flex justify-end">
+                                    <button onClick={() => setShowSecurityInfo(false)} className="px-6 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl font-bold transition-colors shadow-sm">
+                                        我了解了，安心使用
+                                    </button>
                                     </div>
                                 </div>
                             </div>
