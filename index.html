@@ -3,565 +3,764 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>跨年度學生成績搜尋系統</title>
-    <!-- React & ReactDOM -->
+    <title>跨年度學生成績搜尋與分析系統</title>
     <script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
     <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
-    <!-- Babel for JSX -->
     <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
-    <!-- Tailwind CSS -->
     <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.sheetjs.com/xlsx-0.20.0/package/dist/xlsx.full.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
     <script>
         tailwind.config = {
             darkMode: 'class',
-            theme: {
-                extend: {
-                    colors: {
-                        slate: { 850: '#151e2e', 750: '#293548' }
-                    }
-                }
-            }
+            theme: { extend: { colors: { slate: { 850: '#151e2e', 750: '#293548' } } } }
         }
     </script>
-    <!-- SheetJS for Excel/CSV parsing -->
-    <script src="https://cdn.sheetjs.com/xlsx-0.20.0/package/dist/xlsx.full.min.js"></script>
     <style>
-        .custom-scrollbar::-webkit-scrollbar { width: 8px; height: 8px; }
-        .custom-scrollbar::-webkit-scrollbar-track { background: transparent; }
-        .custom-scrollbar::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 10px; border: 2px solid transparent; background-clip: padding-box; }
-        .dark .custom-scrollbar::-webkit-scrollbar-thumb { background: #475569; border: 2px solid transparent; background-clip: padding-box; }
-        .custom-scrollbar::-webkit-scrollbar-thumb:hover { background: #94a3b8; border: 2px solid transparent; background-clip: padding-box; }
-        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+        .custom-scrollbar::-webkit-scrollbar { width: 6px; height: 6px; }
+        .custom-scrollbar::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 10px; }
+        .dark .custom-scrollbar::-webkit-scrollbar-thumb { background: #475569; }
+        body { font-family: 'Segoe UI', system-ui, -apple-system, sans-serif; }
+        @keyframes fadeIn { from { opacity:0; transform:translateY(8px); } to { opacity:1; transform:translateY(0); } }
+        .fade-in { animation: fadeIn 0.3s ease forwards; }
+        .tab-active { border-bottom: 2px solid #6366f1; color: #6366f1; }
     </style>
 </head>
-<body className="bg-slate-50 dark:bg-slate-900 transition-colors duration-200">
+<body class="bg-slate-50 dark:bg-slate-900 transition-colors duration-200">
     <div id="root"></div>
 
     <script type="text/babel">
-        // SVG 圖示元件 (取代依賴外部 script 以確保 React 渲染穩定性)
-        const SearchIcon = ({ className = "w-5 h-5" }) => <svg xmlns="http://www.w3.org/2000/svg" className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>;
-        const UploadIcon = ({ className = "w-5 h-5" }) => <svg xmlns="http://www.w3.org/2000/svg" className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" x2="12" y1="3" y2="15"/></svg>;
-        const FolderIcon = ({ className = "w-5 h-5" }) => <svg xmlns="http://www.w3.org/2000/svg" className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.93a2 2 0 0 1-1.66-.9l-.82-1.2A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13c0 1.1.9 2 2 2Z"/></svg>;
-        const TrashIcon = ({ className = "w-5 h-5" }) => <svg xmlns="http://www.w3.org/2000/svg" className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>;
-        const MoonIcon = ({ className = "w-5 h-5" }) => <svg xmlns="http://www.w3.org/2000/svg" className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>;
-        const SunIcon = ({ className = "w-5 h-5" }) => <svg xmlns="http://www.w3.org/2000/svg" className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>;
-        const UserIcon = ({ className = "w-6 h-6" }) => <svg xmlns="http://www.w3.org/2000/svg" className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>;
+        const { useState, useEffect, useRef, useMemo } = React;
 
-        function App() {
-            const [filesData, setFilesData] = React.useState([]);
-            const [isDragging, setIsDragging] = React.useState(false);
-            const [searchTerm, setSearchTerm] = React.useState('');
-            const [appliedSearchTerm, setAppliedSearchTerm] = React.useState('');
-            const [searchResults, setSearchResults] = React.useState([]);
-            const [hasSearched, setHasSearched] = React.useState(false);
-            const [darkMode, setDarkMode] = React.useState(false);
-            const [isLoading, setIsLoading] = React.useState(false);
+        const Icon = ({ name, className = "w-4 h-4" }) => {
+            useEffect(() => { if (window.lucide) window.lucide.createIcons(); }, [name]);
+            return <i data-lucide={name} className={className}></i>;
+        };
 
-            // 深色模式切換
-            React.useEffect(() => {
-                if (darkMode) {
-                    document.documentElement.classList.add('dark');
-                } else {
-                    document.documentElement.classList.remove('dark');
-                }
-            }, [darkMode]);
+        // ── 工具：成績顏色 ──
+        const getScoreColor = (s) => {
+            if (isNaN(s)) return '';
+            if (s >= 90) return 'text-emerald-600 dark:text-emerald-400';
+            if (s >= 60) return 'text-slate-800 dark:text-slate-200';
+            return 'text-red-500';
+        };
+        const getScoreBg = (s) => {
+            if (isNaN(s)) return 'bg-white dark:bg-slate-800 border-slate-100 dark:border-slate-700';
+            if (s >= 90) return 'bg-emerald-50 dark:bg-emerald-900/20 border-emerald-100 dark:border-emerald-800';
+            if (s >= 60) return 'bg-white dark:bg-slate-800 border-slate-100 dark:border-slate-700';
+            return 'bg-red-50 dark:bg-red-900/20 border-red-100 dark:border-red-800';
+        };
 
-            // 處理拖曳上傳
-            React.useEffect(() => {
-                const handleDragOver = (e) => {
-                    e.preventDefault();
-                    setIsDragging(true);
-                };
-                const handleDragLeave = (e) => {
-                    e.preventDefault();
-                    setIsDragging(false);
-                };
-                const handleDrop = async (e) => {
-                    e.preventDefault();
-                    setIsDragging(false);
-                    if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
-                        setIsLoading(true);
-                        const filesArray = Array.from(e.dataTransfer.files);
-                        await processFiles(filesArray);
-                        setIsLoading(false);
+        // ── 匯出：全班 Excel ──
+        const exportToExcel = (data, selectedFields, filename) => {
+            const wb = XLSX.utils.book_new();
+            const grouped = {};
+            data.forEach(row => {
+                const key = `${row['學號']}_${row['姓名']}`;
+                if (!grouped[key]) grouped[key] = { 學號: row['學號'], 姓名: row['姓名'], 班級: row['班級'] };
+                const subj = row._meta.subject;
+                selectedFields.forEach(f => {
+                    if (row[f] !== undefined && row[f] !== '') grouped[key][`${subj}_${f}`] = row[f];
+                });
+            });
+            const rows = Object.values(grouped);
+            const ws = XLSX.utils.json_to_sheet(rows);
+            ws['!cols'] = Object.keys(rows[0] || {}).map(k => ({ wch: Math.max(k.length * 2, 10) }));
+            XLSX.utils.book_append_sheet(wb, ws, '成績總覽');
+            XLSX.writeFile(wb, `${filename}_${new Date().toLocaleDateString('zh-TW').replace(/\//g,'-')}.xlsx`);
+        };
+
+        // ── 匯出：全班 CSV ──
+        const exportToCSV = (data, selectedFields, filename) => {
+            const grouped = {};
+            data.forEach(row => {
+                const key = `${row['學號']}_${row['姓名']}`;
+                if (!grouped[key]) grouped[key] = { 學號: row['學號'], 姓名: row['姓名'], 班級: row['班級'] };
+                const subj = row._meta.subject;
+                selectedFields.forEach(f => {
+                    if (row[f] !== undefined && row[f] !== '') grouped[key][`${subj}_${f}`] = row[f];
+                });
+            });
+            const rows = Object.values(grouped);
+            if (!rows.length) return;
+            const headers = Object.keys(rows[0]);
+            const csvContent = [
+                headers.join(','),
+                ...rows.map(r => headers.map(h => `"${r[h] ?? ''}"`).join(','))
+            ].join('\n');
+            const blob = new Blob(['\uFEFF' + csvContent], { type: 'text/csv;charset=utf-8' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url; a.download = `${filename}_${new Date().toLocaleDateString('zh-TW').replace(/\//g,'-')}.csv`;
+            a.click(); URL.revokeObjectURL(url);
+        };
+
+        // ── 匯出：個人 Excel ──
+        const exportStudentReport = (records, name, id) => {
+            const wb = XLSX.utils.book_new();
+            const summaryRows = records.map(r => {
+                const base = { 科目: r._meta.subject, 來源檔案: r._meta.fileName, 學期頁籤: r._meta.sheetName };
+                Object.entries(r).forEach(([k, v]) => {
+                    if (!k.startsWith('_') && !['班級','座號','學號','姓名','身份別'].includes(k)) base[k] = v;
+                });
+                return base;
+            });
+            const ws = XLSX.utils.json_to_sheet(summaryRows);
+            ws['!cols'] = Object.keys(summaryRows[0] || {}).map(k => ({ wch: Math.max(k.length * 2, 12) }));
+            XLSX.utils.book_append_sheet(wb, ws, `${name}成績彙整`);
+            XLSX.writeFile(wb, `${name}(${id})_成績報表_${new Date().toLocaleDateString('zh-TW').replace(/\//g,'-')}.xlsx`);
+        };
+
+        // ── 跨學期折線圖 ──
+        const SemesterCompareChart = ({ records }) => {
+            const canvasRef = useRef(null);
+            const chartRef = useRef(null);
+            useEffect(() => {
+                if (!canvasRef.current) return;
+                if (chartRef.current) chartRef.current.destroy();
+                const colors = ['#6366f1','#06b6d4','#10b981','#f59e0b','#ef4444','#8b5cf6'];
+                const allLabels = [...new Set(records.map(r => r._meta.fileName.replace(/\.xlsx?$/,'').slice(-12)))];
+                const subjectMap = {};
+                records.forEach(r => {
+                    const subj = r._meta.subject;
+                    if (!subjectMap[subj]) subjectMap[subj] = {};
+                    const sc = parseFloat(r['學期成績'] ?? '');
+                    const label = r._meta.fileName.replace(/\.xlsx?$/,'').slice(-12);
+                    if (!isNaN(sc)) subjectMap[subj][label] = sc;
+                });
+                const datasets = Object.entries(subjectMap).map(([subj, pts], ci) => ({
+                    label: subj,
+                    data: allLabels.map(l => pts[l] ?? null),
+                    borderColor: colors[ci % colors.length],
+                    backgroundColor: colors[ci % colors.length] + '33',
+                    pointBackgroundColor: colors[ci % colors.length],
+                    pointRadius: 6, pointHoverRadius: 8,
+                    tension: 0.4, fill: false
+                })).filter(d => d.data.some(v => v !== null));
+                if (!datasets.length) return;
+                const ctx = canvasRef.current.getContext('2d');
+                chartRef.current = new Chart(ctx, {
+                    type: 'line',
+                    data: { labels: allLabels, datasets },
+                    options: {
+                        responsive: true, maintainAspectRatio: false,
+                        plugins: { legend: { position: 'bottom', labels: { font: { size: 11 }, boxWidth: 12 } }, tooltip: { mode: 'index', intersect: false } },
+                        scales: { y: { min: 0, max: 100, grid: { color: 'rgba(148,163,184,0.15)' }, ticks: { callback: v => v + '分' } }, x: { grid: { display: false } } }
                     }
-                };
+                });
+            }, [records]);
+            const hasData = records.some(r => !isNaN(parseFloat(r['學期成績'])));
+            if (!hasData) return (
+                <div className="h-48 flex items-center justify-center text-slate-400 text-sm bg-slate-50 dark:bg-slate-900/30 rounded-xl">
+                    <Icon name="bar-chart-2" className="w-5 h-5 mr-2"/> 需要多個學期的「學期成績」欄位才能顯示趨勢
+                </div>
+            );
+            return <div className="h-56 w-full bg-white dark:bg-slate-900/30 rounded-xl p-3 border border-slate-100 dark:border-slate-700"><canvas ref={canvasRef}></canvas></div>;
+        };
 
-                document.addEventListener('dragover', handleDragOver);
-                document.addEventListener('dragleave', handleDragLeave);
-                document.addEventListener('drop', handleDrop);
-
-                return () => {
-                    document.removeEventListener('dragover', handleDragOver);
-                    document.removeEventListener('dragleave', handleDragLeave);
-                    document.removeEventListener('drop', handleDrop);
-                };
-            }, []);
-
-            const processFiles = async (files) => {
-                let allNewData = [];
-                for (let i = 0; i < files.length; i++) {
-                    const file = files[i];
-                    if (file.name.match(/\.(xlsx|xls|csv)$/i)) {
-                        const data = await parseExcel(file);
-                        allNewData = allNewData.concat(data);
-                    }
-                }
-                setFilesData(prev => [...prev, ...allNewData]);
-            };
-
-            const handleFileInput = async (e) => {
-                if (e.target.files && e.target.files.length > 0) {
-                    setIsLoading(true);
-                    const filesArray = Array.from(e.target.files);
-                    await processFiles(filesArray);
-                    setIsLoading(false);
-                    // 清空 input，允許重複上傳相同檔案
-                    e.target.value = null; 
-                }
-            };
-
-            const parseExcel = (file) => {
-                return new Promise((resolve) => {
-                    const reader = new FileReader();
-                    reader.onload = (e) => {
-                        try {
-                            const data = new Uint8Array(e.target.result);
-                            const workbook = XLSX.read(data, { type: 'array' });
-                            let extractedRows = [];
-
-                            // 基本檔案名稱解析
-                            const filenameStr = file.name;
-                            let fileYear = filenameStr.match(/(\d{3})-\d/)?.[1] || "";
-                            let fileTerm = filenameStr.match(/\d{3}-(\d)/)?.[1] || "";
-                            let fileClass = "";
-                            let fileSubject = "";
-                            let gradeType = "";
-                            
-                            const match = filenameStr.match(/^\d{3}-\d+(.*?)成績冊-(.*?)(?:\.xlsx|\.xls|\.csv)(?: - .*)?$/);
-                            if (match) {
-                                fileClass = match[1];
-                                fileSubject = match[2];
-                            }
-
-                            if (filenameStr.includes("學期成績")) gradeType = "學期成績";
-                            else if (filenameStr.includes("平時成績")) gradeType = "平時成績";
-
-                            workbook.SheetNames.forEach(sheetName => {
-                                // 略過統計類的工作表
-                                if (sheetName.includes('工作表1') || sheetName.includes('Summary')) return;
-
-                                const worksheet = workbook.Sheets[sheetName];
-                                // 使用二維陣列讀取，以利於進行表頭位置判定
-                                const rawData = XLSX.utils.sheet_to_json(worksheet, { header: 1, defval: "" });
-                                
-                                // 1. 自動偵測實際資料表頭位置 (尋找包含"學號"或"姓名"的列)
-                                let headerIdx = -1;
-                                for (let i = 0; i < Math.min(rawData.length, 20); i++) {
-                                    const rowStr = (rawData[i] || []).join("");
-                                    if (rowStr.includes("學號") || rowStr.includes("姓名")) {
-                                        headerIdx = i;
-                                        break;
-                                    }
-                                }
-
-                                if (headerIdx === -1) return; // 找不到學生欄位，略過此工作表
-
-                                let sheetYear = fileYear;
-                                let sheetTerm = fileTerm;
-                                let sheetSubject = fileSubject;
-                                let sheetTeacher = "";
-
-                                // 2. 提取位於表頭上方的 Metadata (科目、教師、學年度等)
-                                for (let i = 0; i < headerIdx; i++) {
-                                    let rowText = (rawData[i] || []).join(" ");
-                                    let subjectMatch = rowText.match(/科目[：:]\s*([^\s,]+)/);
-                                    if (subjectMatch) sheetSubject = subjectMatch[1];
-                                    
-                                    let teacherMatch = rowText.match(/任教老師[：:]\s*([^\s,]+)/);
-                                    if (teacherMatch) sheetTeacher = teacherMatch[1];
-                                    
-                                    let yearTermMatch = rowText.match(/(\d+)學年度第(\d+)學期/);
-                                    if (yearTermMatch) {
-                                        sheetYear = yearTermMatch[1];
-                                        sheetTerm = yearTermMatch[2];
-                                    }
-                                }
-
-                                // 3. 處理雙層表頭合併邏輯
-                                let headers = [];
-                                const titleRow = rawData[headerIdx] || [];
-                                const superTitleRow = headerIdx > 0 ? (rawData[headerIdx - 1] || []) : [];
-                                
-                                let lastSuperTitle = "";
-                                const maxCol = Math.max(titleRow.length, superTitleRow.length);
-
-                                for (let i = 0; i < maxCol; i++) {
-                                    let topText = (superTitleRow[i] || "").toString().trim();
-                                    let bottomText = (titleRow[i] || "").toString().trim();
-                                    
-                                    if (topText) lastSuperTitle = topText;
-                                    
-                                    let finalColName = bottomText;
-                                    
-                                    // 若下排空白，補上排
-                                    if (!finalColName && topText) {
-                                        finalColName = topText;
-                                    } 
-                                    // 避免像「平均」這種重複性欄位，前綴加上排名稱 (例如: 日常考查_平均)
-                                    else if (finalColName && lastSuperTitle && lastSuperTitle !== finalColName && !['班級','座號','學號','姓名','身份別','備註','平均'].includes(finalColName)) {
-                                        if (['0.4', '0.6', '第一次', '第二次', '第三次'].includes(finalColName) || finalColName.includes("次")) {
-                                            finalColName = lastSuperTitle + "_" + finalColName;
-                                        }
-                                    } else if (finalColName === "平均" && lastSuperTitle) {
-                                        finalColName = lastSuperTitle + "_平均";
-                                    }
-                                    
-                                    if (!finalColName) finalColName = "欄位" + i;
-                                    
-                                    // 確保欄位名稱不重複 (SheetJS 需求)
-                                    let origName = finalColName;
-                                    let count = 1;
-                                    while (headers.includes(finalColName)) {
-                                        finalColName = origName + "_" + count;
-                                        count++;
-                                    }
-                                    headers.push(finalColName);
-                                }
-
-                                // 4. 讀取學生成績資料
-                                for (let i = headerIdx + 1; i < rawData.length; i++) {
-                                    const row = rawData[i];
-                                    if (!row || row.length === 0) continue;
-                                    
-                                    let rowObj = {};
-                                    let hasData = false;
-                                    for (let j = 0; j < headers.length; j++) {
-                                        rowObj[headers[j]] = row[j];
-                                        if (row[j] !== undefined && row[j] !== null && row[j] !== "") {
-                                            hasData = true;
-                                        }
-                                    }
-                                    
-                                    // 必須有學號或姓名才被認定為有效行
-                                    if (hasData && (rowObj['學號'] || rowObj['姓名'])) {
-                                        if (rowObj['學號']) rowObj['學號'] = rowObj['學號'].toString().trim();
-                                        if (rowObj['姓名']) rowObj['姓名'] = rowObj['姓名'].toString().trim();
-                                        
-                                        rowObj['_Metadata'] = {
-                                            fileName: file.name,
-                                            sheetName: sheetName,
-                                            year: sheetYear,
-                                            term: sheetTerm,
-                                            class: rowObj['班級'] || fileClass,
-                                            subject: sheetSubject || '未命名科目',
-                                            teacher: sheetTeacher,
-                                            gradeType: gradeType || sheetName
-                                        };
-                                        extractedRows.push(rowObj);
-                                    }
-                                }
-                            });
-                            resolve(extractedRows);
-                        } catch (error) {
-                            console.error("處理檔案時發生錯誤:", file.name, error);
-                            resolve([]);
+        // ── 成績長條圖 ──
+        const StudentAnalysis = ({ studentData, selectedFields }) => {
+            const canvasRef = useRef(null);
+            const chartRef = useRef(null);
+            useEffect(() => {
+                if (!canvasRef.current) return;
+                if (chartRef.current) chartRef.current.destroy();
+                const scores = [], labels = [];
+                studentData.forEach(record => {
+                    Object.entries(record).forEach(([key, val]) => {
+                        if (selectedFields.includes(key) && !isNaN(parseFloat(val))) {
+                            labels.push(`${record._meta.subject.substring(0,5)}(${key})`);
+                            scores.push(parseFloat(val));
                         }
-                    };
-                    reader.readAsArrayBuffer(file);
+                    });
                 });
-            };
-
-            const handleSearch = () => {
-                if (!searchTerm.trim()) {
-                    setSearchResults([]);
-                    setHasSearched(false);
-                    return;
-                }
-
-                const term = searchTerm.trim().toLowerCase();
-                const results = filesData.filter(row => {
-                    const idMatch = row['學號'] && row['學號'].toLowerCase().includes(term);
-                    const nameMatch = row['姓名'] && row['姓名'].toLowerCase().includes(term);
-                    return idMatch || nameMatch;
-                });
-
-                setSearchResults(results);
-                setAppliedSearchTerm(term);
-                setHasSearched(true);
-            };
-
-            const handleKeyPress = (e) => {
-                if (e.key === 'Enter') {
-                    handleSearch();
-                }
-            };
-
-            const clearData = () => {
-                setFilesData([]);
-                setSearchResults([]);
-                setSearchTerm('');
-                setHasSearched(false);
-            };
-
-            // 依據科目將搜尋結果分組顯示
-            const renderResults = () => {
-                if (searchResults.length === 0) return null;
-
-                // 先按學生分組 (應對只搜姓氏出現多人的狀況)
-                const students = {};
-                searchResults.forEach(row => {
-                    const studentKey = `${row['學號']}-${row['姓名']}`;
-                    if (!students[studentKey]) {
-                        students[studentKey] = {
-                            id: row['學號'],
-                            name: row['姓名'],
-                            class: row['_Metadata'].class,
-                            subjects: {}
-                        };
+                if (!scores.length) return;
+                const ctx = canvasRef.current.getContext('2d');
+                chartRef.current = new Chart(ctx, {
+                    type: 'bar',
+                    data: {
+                        labels,
+                        datasets: [{ label: '分數', data: scores,
+                            backgroundColor: scores.map(s => s >= 60 ? 'rgba(99,102,241,0.5)' : 'rgba(239,68,68,0.5)'),
+                            borderColor: scores.map(s => s >= 60 ? 'rgb(99,102,241)' : 'rgb(239,68,68)'),
+                            borderWidth: 1, borderRadius: 4 }]
+                    },
+                    options: {
+                        responsive: true, maintainAspectRatio: false,
+                        plugins: { legend: { display: false } },
+                        scales: { y: { beginAtZero: true, max: 100, grid: { color: 'rgba(148,163,184,0.15)' } }, x: { grid: { display: false } } }
                     }
-                    
-                    const subj = row._Metadata.subject;
-                    if (!students[studentKey].subjects[subj]) {
-                        students[studentKey].subjects[subj] = [];
-                    }
-                    students[studentKey].subjects[subj].push(row);
                 });
+            }, [studentData, selectedFields]);
+            return <div className="h-56 w-full mt-2 bg-white dark:bg-slate-900/30 rounded-xl p-3 border border-slate-100 dark:border-slate-700"><canvas ref={canvasRef}></canvas></div>;
+        };
 
-                return Object.values(students).map((student, sIdx) => (
-                    <div key={sIdx} className="mb-8">
-                        <div className="flex items-center gap-3 mb-4 p-4 bg-indigo-50 dark:bg-indigo-900/30 rounded-lg border border-indigo-100 dark:border-indigo-800">
-                            <div className="bg-indigo-500 text-white p-2 rounded-full">
-                                <UserIcon />
-                            </div>
-                            <div>
-                                <h2 className="text-xl font-bold text-slate-800 dark:text-slate-100">
-                                    {student.name} <span className="text-slate-500 dark:text-slate-400 text-base font-normal ml-2">({student.id})</span>
-                                </h2>
-                                <p className="text-sm text-slate-600 dark:text-slate-400">班級: {student.class || '未知'}</p>
+        // ── 匯出下拉選單 ──
+        const ExportDropdown = ({ onExcelAll, onCsvAll }) => {
+            const [open, setOpen] = useState(false);
+            const ref = useRef(null);
+            useEffect(() => {
+                const h = (e) => { if (ref.current && !ref.current.contains(e.target)) setOpen(false); };
+                document.addEventListener('mousedown', h);
+                return () => document.removeEventListener('mousedown', h);
+            }, []);
+            return (
+                <div className="relative" ref={ref}>
+                    <button onClick={() => setOpen(!open)}
+                        className="flex items-center gap-2 px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold rounded-xl shadow transition-all active:scale-95">
+                        <Icon name="download" className="w-4 h-4"/> 匯出報表
+                        <Icon name="chevron-down" className="w-3 h-3"/>
+                    </button>
+                    {open && (
+                        <div className="absolute right-0 mt-2 w-52 bg-white dark:bg-slate-800 rounded-2xl shadow-2xl border border-slate-100 dark:border-slate-700 z-50 overflow-hidden fade-in">
+                            <div className="p-2">
+                                <p className="px-3 py-1 text-[10px] font-bold text-slate-400 uppercase tracking-widest">選擇格式</p>
+                                <button onClick={() => { onExcelAll(); setOpen(false); }}
+                                    className="w-full flex items-center gap-3 px-3 py-2.5 hover:bg-slate-50 dark:hover:bg-slate-700 rounded-xl text-sm text-slate-700 dark:text-slate-200 transition-colors">
+                                    <span className="w-7 h-7 bg-emerald-100 dark:bg-emerald-900/40 text-emerald-600 rounded-lg flex items-center justify-center text-xs font-bold">XL</span>
+                                    匯出為 Excel (.xlsx)
+                                </button>
+                                <button onClick={() => { onCsvAll(); setOpen(false); }}
+                                    className="w-full flex items-center gap-3 px-3 py-2.5 hover:bg-slate-50 dark:hover:bg-slate-700 rounded-xl text-sm text-slate-700 dark:text-slate-200 transition-colors">
+                                    <span className="w-7 h-7 bg-blue-100 dark:bg-blue-900/40 text-blue-600 rounded-lg flex items-center justify-center text-xs font-bold">CSV</span>
+                                    匯出為 CSV
+                                </button>
                             </div>
                         </div>
+                    )}
+                </div>
+            );
+        };
 
-                        <div className="grid grid-cols-1 gap-4">
-                            {Object.entries(student.subjects).map(([subject, records], rIdx) => (
-                                <div key={rIdx} className="bg-white dark:bg-slate-800 rounded-lg shadow-sm border border-slate-200 dark:border-slate-700 p-4">
-                                    <h3 className="text-lg font-bold text-slate-800 dark:text-slate-100 mb-3 border-b border-slate-100 dark:border-slate-700 pb-2">
-                                        {subject}
-                                    </h3>
-                                    
-                                    <div className="space-y-4">
-                                        {records.map((row, idx) => (
-                                            <div key={idx} className="bg-slate-50 dark:bg-slate-850 p-3 md:p-4 rounded-md border border-slate-100 dark:border-slate-700">
-                                                <div className="flex flex-wrap gap-2 text-sm text-slate-500 dark:text-slate-400 mb-3">
-                                                    <span className="bg-slate-200 dark:bg-slate-700 px-2 py-0.5 rounded text-slate-700 dark:text-slate-300">
-                                                        {row._Metadata.year}學年度 第{row._Metadata.term}學期
-                                                    </span>
-                                                    {row._Metadata.teacher && <span>教師: {row._Metadata.teacher}</span>}
-                                                    {row._Metadata.gradeType && (
-                                                        <span className="bg-blue-100 text-blue-800 px-2 py-0.5 rounded dark:bg-blue-900 dark:text-blue-200">
-                                                            {row._Metadata.gradeType}
-                                                        </span>
-                                                    )}
-                                                </div>
-                                                
-                                                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-2">
-                                                    {Object.entries(row).map(([key, val]) => {
-                                                        // 排除 Metadata 及不需顯示的基本欄位
-                                                        if (key === '_Metadata' || ['班級','座號','學號','姓名','身份別','備註'].includes(key)) return null;
-                                                        if (val === undefined || val === null || val === '') return null;
-                                                        
-                                                        // 針對學期總成績加上醒目標示
-                                                        const isFinal = key.includes('學期成績') || key === '學期總成績';
-                                                        
-                                                        return (
-                                                            <div key={key} className={`p-2 rounded border ${isFinal ? 'bg-green-50 border-green-200 dark:bg-green-900/20 dark:border-green-800' : 'bg-white border-slate-200 dark:bg-slate-800 dark:border-slate-700'}`}>
-                                                                <div className={`text-xs mb-1 truncate ${isFinal ? 'text-green-600 dark:text-green-400 font-semibold' : 'text-slate-500 dark:text-slate-400'}`} title={key}>
-                                                                    {key}
-                                                                </div>
-                                                                <div className={`font-medium ${isFinal ? 'text-green-700 dark:text-green-300 text-lg' : 'text-slate-800 dark:text-slate-200'}`}>
-                                                                    {val}
-                                                                </div>
-                                                            </div>
-                                                        );
-                                                    })}
-                                                </div>
-                                                {row['備註'] && (
-                                                    <div className="mt-3 text-sm bg-yellow-50 text-yellow-800 p-2 rounded dark:bg-yellow-900/30 dark:text-yellow-200 border border-yellow-100 dark:border-yellow-800">
-                                                        <span className="font-bold mr-1">備註:</span>{row['備註']}
-                                                    </div>
-                                                )}
-                                            </div>
-                                        ))}
+        // ── 資安說明元件 ──
+        const SecurityNotice = () => {
+            const [open, setOpen] = useState(false);
+            const items = [
+                { icon: 'hard-drive', title: '資料完全在本機處理', desc: '所有成績檔案僅在您的瀏覽器內讀取與分析，不會上傳至任何伺服器。' },
+                { icon: 'wifi-off', title: '零網路傳輸', desc: '本工具為純前端網頁，解析過程完全離線，學生個資不會透過網路外流。' },
+                { icon: 'refresh-cw', title: '關閉即清除', desc: '資料僅暫存於瀏覽器記憶體，關閉分頁或按「清除所有資料」即立即清除，不留任何紀錄。' },
+                { icon: 'code', title: '原始碼透明可驗證', desc: '本頁為單一 HTML 檔案，可按 F12 或「檢視原始碼」自行驗證程式邏輯。' },
+                { icon: 'shield-off', title: '無追蹤、無廣告', desc: '不含任何追蹤腳本、Cookie 或廣告程式碼，不蒐集任何使用者行為資料。' },
+            ];
+            return (
+                <div className="mt-4 border-t border-slate-100 dark:border-slate-700 pt-4">
+                    <button onClick={() => setOpen(!open)}
+                        className="w-full flex items-center justify-between px-3 py-2.5 rounded-xl bg-emerald-50 dark:bg-emerald-900/20 hover:bg-emerald-100 dark:hover:bg-emerald-900/30 transition-colors">
+                        <span className="flex items-center gap-2 text-xs font-bold text-emerald-700 dark:text-emerald-400">
+                            <Icon name="shield-check" className="w-4 h-4"/> 資料安全說明
+                        </span>
+                        <Icon name={open ? 'chevron-up' : 'chevron-down'} className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400"/>
+                    </button>
+                    {open && (
+                        <div className="mt-2 space-y-2 fade-in">
+                            {items.map((item, i) => (
+                                <div key={i} className="flex gap-2.5 px-3 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-900/40 border border-slate-100 dark:border-slate-700">
+                                    <div className="mt-0.5 w-6 h-6 shrink-0 rounded-lg bg-emerald-100 dark:bg-emerald-900/40 flex items-center justify-center">
+                                        <Icon name={item.icon} className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400"/>
+                                    </div>
+                                    <div>
+                                        <p className="text-[11px] font-bold text-slate-700 dark:text-slate-200 leading-tight">{item.title}</p>
+                                        <p className="text-[10px] text-slate-400 mt-0.5 leading-relaxed">{item.desc}</p>
                                     </div>
                                 </div>
                             ))}
+                            <p className="text-[9px] text-slate-400 text-center px-2 pb-1">本工具由 Claude AI 協助開發，適用於校內教學使用。</p>
                         </div>
-                    </div>
-                ));
+                    )}
+                </div>
+            );
+        };
+
+        // ══════════════════════════════════════════════
+        //  主程式
+        // ══════════════════════════════════════════════
+        function App() {
+            const [filesData, setFilesData] = useState([]);
+            const [availableFields, setAvailableFields] = useState([]);
+            const [selectedFields, setSelectedFields] = useState([]);
+            const [searchTerm, setSearchTerm] = useState('');
+            const [appliedSearchTerm, setAppliedSearchTerm] = useState('');
+            const [searchResults, setSearchResults] = useState([]);
+            const [hasSearched, setHasSearched] = useState(false);
+            const [darkMode, setDarkMode] = useState(false);
+            const [isLoading, setIsLoading] = useState(false);
+            const [activeTab, setActiveTab] = useState('search');
+            const [compareStudentId, setCompareStudentId] = useState('');
+            const [compareResults, setCompareResults] = useState([]);
+            const [compareSearched, setCompareSearched] = useState(false);
+
+            useEffect(() => {
+                if (window.matchMedia('(prefers-color-scheme: dark)').matches) setDarkMode(true);
+            }, []);
+            useEffect(() => {
+                document.documentElement.classList.toggle('dark', darkMode);
+            }, [darkMode]);
+
+            const parseExcel = (file) => new Promise((resolve) => {
+                const reader = new FileReader();
+                reader.onload = (e) => {
+                    try {
+                        const data = new Uint8Array(e.target.result);
+                        const workbook = XLSX.read(data, { type: 'array' });
+                        let extractedRows = [], allFieldsInFile = new Set();
+                        workbook.SheetNames.forEach(sheetName => {
+                            if (sheetName.includes('工作表1')) return;
+                            const ws = workbook.Sheets[sheetName];
+                            const rawData = XLSX.utils.sheet_to_json(ws, { header: 1, defval: "" });
+                            let headerIdx = -1;
+                            for (let i = 0; i < Math.min(rawData.length, 20); i++) {
+                                const s = (rawData[i] || []).join("");
+                                if (s.includes("學號") || s.includes("姓名")) { headerIdx = i; break; }
+                            }
+                            if (headerIdx === -1) return;
+                            let meta = { fileName: file.name, sheetName, subject: file.name.match(/成績冊-(.*?)(?:\.xlsx|\.csv)/)?.[1] || '未知科目' };
+                            for (let i = 0; i < headerIdx; i++) {
+                                const t = (rawData[i] || []).join(" ");
+                                const sm = t.match(/科目[：:]\s*([^\s,]+)/); if (sm) meta.subject = sm[1];
+                                const tm = t.match(/任教老師[：:]\s*([^\s,]+)/); if (tm) meta.teacher = tm[1];
+                                const ym = t.match(/(\d{2,3})學年度第(\d)學期/); if (ym) meta.semester = `${ym[1]}-${ym[2]}`;
+                            }
+                            let headers = [];
+                            const titleRow = rawData[headerIdx] || [];
+                            const superRow = headerIdx > 0 ? (rawData[headerIdx-1] || []) : [];
+                            let lastSuper = "";
+                            for (let j = 0; j < Math.max(titleRow.length, superRow.length); j++) {
+                                let top = (superRow[j] || "").toString().trim();
+                                let bot = (titleRow[j] || "").toString().trim();
+                                if (top) lastSuper = top;
+                                let h = bot || top;
+                                if (bot && lastSuper && lastSuper !== bot && !['班級','座號','學號','姓名','身份別'].includes(bot)) {
+                                    if (bot === "平均" || bot === "0.4" || bot === "0.6" || bot.includes("次")) h = `${lastSuper}_${bot}`;
+                                }
+                                headers.push(h || `空欄_${j}`);
+                            }
+                            for (let i = headerIdx + 1; i < rawData.length; i++) {
+                                const row = rawData[i]; if (!row || !row.length) continue;
+                                let obj = {};
+                                headers.forEach((h, idx) => {
+                                    if (!h.startsWith('空欄_')) {
+                                        obj[h] = row[idx];
+                                        if (!['班級','座號','學號','姓名','身份別','備註'].includes(h)) allFieldsInFile.add(h);
+                                    }
+                                });
+                                if (obj['學號'] || obj['姓名']) { obj['_meta'] = meta; extractedRows.push(obj); }
+                            }
+                        });
+                        resolve({ rows: extractedRows, fields: Array.from(allFieldsInFile) });
+                    } catch { resolve({ rows: [], fields: [] }); }
+                };
+                reader.readAsArrayBuffer(file);
+            });
+
+            const handleFiles = async (files) => {
+                setIsLoading(true);
+                let allRows = [], allFields = new Set(availableFields);
+                for (const file of Array.from(files)) {
+                    if (!file.name.match(/\.(xlsx|xls|csv)$/i)) continue;
+                    const result = await parseExcel(file);
+                    allRows = allRows.concat(result.rows);
+                    result.fields.forEach(f => allFields.add(f));
+                }
+                const sortedFields = Array.from(allFields).sort();
+                setFilesData(prev => [...prev, ...allRows]);
+                setAvailableFields(sortedFields);
+                if (selectedFields.length === 0) {
+                    const PRIORITY = ['學期成績', '段考_第一次', '段考_第二次', '段考_第三次'];
+                    const preSelected = sortedFields.filter(f => PRIORITY.includes(f));
+                    // 若找不到精確欄位，退而求其次取含「學期成績」的欄位
+                    setSelectedFields(preSelected.length > 0 ? preSelected : sortedFields.filter(f => f === '學期成績'));
+                }
+                setIsLoading(false);
             };
 
+            const handleSearch = () => {
+                const term = searchTerm.trim().toLowerCase();
+                if (!term) return;
+                setSearchResults(filesData.filter(d =>
+                    (d['學號'] && d['學號'].toString().toLowerCase().includes(term)) ||
+                    (d['姓名'] && d['姓名'].toString().toLowerCase().includes(term))
+                ));
+                setAppliedSearchTerm(term); setHasSearched(true);
+            };
+
+            const handleCompareSearch = () => {
+                const term = compareStudentId.trim().toLowerCase();
+                if (!term) return;
+                setCompareResults(filesData.filter(d =>
+                    (d['學號'] && d['學號'].toString().toLowerCase().includes(term)) ||
+                    (d['姓名'] && d['姓名'].toString().toLowerCase().includes(term))
+                ));
+                setCompareSearched(true);
+            };
+
+            const allStudents = useMemo(() => {
+                const seen = new Set();
+                return filesData.filter(d => { const k = `${d['學號']}_${d['姓名']}`; if (seen.has(k)) return false; seen.add(k); return true; });
+            }, [filesData]);
+
+            const compareMatrix = useMemo(() => {
+                if (!compareResults.length) return null;
+                const subjects = [...new Set(compareResults.map(r => r._meta.subject))];
+                const semesters = [...new Set(compareResults.map(r => r._meta.fileName.replace(/\.xlsx?$/,'').slice(-12)))];
+                return { subjects, semesters };
+            }, [compareResults]);
+
             return (
-                <div className="min-h-screen flex flex-col md:flex-row">
-                    {/* 左側邊欄：匯入與狀態 */}
-                    <div className="w-full md:w-80 bg-white dark:bg-slate-800 border-r border-slate-200 dark:border-slate-700 flex flex-col shadow-sm z-10 shrink-0">
-                        <div className="p-6 border-b border-slate-200 dark:border-slate-700 flex justify-between items-center">
-                            <div>
-                                <h1 className="text-xl font-bold text-slate-800 dark:text-white flex items-center gap-2">
-                                    <FolderIcon className="text-indigo-500 w-6 h-6" />
-                                    成績查詢庫
-                                </h1>
-                                <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">智慧過濾表頭．自動對齊欄位</p>
-                            </div>
-                            <button 
-                                onClick={() => setDarkMode(!darkMode)}
-                                className="p-2 rounded-lg bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-600 transition-colors"
-                                title="切換深色模式"
-                            >
-                                {darkMode ? <SunIcon /> : <MoonIcon />}
+                <div className="min-h-screen flex flex-col md:flex-row h-screen overflow-hidden">
+                    {/* ── 左側面板 ── */}
+                    <div className="w-full md:w-80 bg-white dark:bg-slate-800 border-r border-slate-200 dark:border-slate-700 flex flex-col shrink-0">
+                        <div className="p-5 border-b border-slate-100 dark:border-slate-700 flex justify-between items-center">
+                            <h1 className="font-bold text-lg text-indigo-600 dark:text-indigo-400 flex items-center gap-2">
+                                <Icon name="graduation-cap" className="w-6 h-6"/> 成績分析系統
+                            </h1>
+                            <button onClick={() => setDarkMode(!darkMode)} className="p-2 rounded-full hover:bg-slate-100 dark:hover:bg-slate-700">
+                                <Icon name={darkMode ? "sun" : "moon"} />
                             </button>
                         </div>
-
-                        <div className="p-6 flex-grow flex flex-col gap-6 custom-scrollbar overflow-y-auto">
-                            {/* 檔案上傳區塊 */}
-                            <div>
-                                <h2 className="text-sm font-semibold text-slate-600 dark:text-slate-300 mb-3 uppercase tracking-wider">匯入資料</h2>
-                                <label className={`flex flex-col items-center justify-center p-6 border-2 border-dashed rounded-xl cursor-pointer transition-colors ${isDragging ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-900/20' : 'border-slate-300 dark:border-slate-600 hover:border-indigo-400 dark:hover:border-indigo-500 hover:bg-slate-50 dark:hover:bg-slate-750'}`}>
-                                    <UploadIcon className="text-slate-400 mb-2 w-8 h-8" />
-                                    <span className="text-sm font-medium text-slate-600 dark:text-slate-300 text-center">
-                                        點擊上傳多個檔案<br/>
-                                        <span className="text-xs text-slate-400 font-normal mt-1 block">支援拖曳檔案與資料夾至右側</span>
-                                    </span>
-                                    <input 
-                                        type="file" 
-                                        multiple 
-                                        webkitdirectory="true" 
-                                        className="hidden" 
-                                        onChange={handleFileInput}
-                                    />
-                                </label>
-                                <label className="mt-2 flex flex-col items-center justify-center p-3 border border-slate-200 dark:border-slate-600 rounded-lg cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors text-sm text-slate-600 dark:text-slate-300">
-                                    <span>選擇單一檔案 (.xlsx, .csv)</span>
-                                    <input 
-                                        type="file" 
-                                        multiple 
-                                        accept=".xlsx,.xls,.csv"
-                                        className="hidden" 
-                                        onChange={handleFileInput}
-                                    />
-                                </label>
+                        <div className="flex-1 overflow-y-auto p-5 space-y-6 custom-scrollbar">
+                            <div className="space-y-3">
+                                <label className="block text-xs font-bold text-slate-400 uppercase tracking-widest">資料匯入</label>
+                                <button onClick={() => document.getElementById('file-input').click()}
+                                    className="w-full py-3 px-4 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl font-medium flex items-center justify-center gap-2 transition-all shadow-lg shadow-indigo-200 dark:shadow-none">
+                                    <Icon name="file-plus" /> 選擇成績檔案
+                                </button>
+                                <input id="file-input" type="file" multiple className="hidden" onChange={(e) => handleFiles(e.target.files)} />
+                                <p className="text-[10px] text-center text-slate-400">支援 .xlsx, .csv（可多檔同時選取）</p>
                             </div>
-
-                            {/* 資料庫狀態 */}
-                            <div className="bg-slate-50 dark:bg-slate-850 rounded-xl p-4 border border-slate-100 dark:border-slate-700">
-                                <h2 className="text-sm font-semibold text-slate-600 dark:text-slate-300 mb-2">資料庫狀態</h2>
-                                <div className="flex justify-between items-center mb-1">
-                                    <span className="text-sm text-slate-500 dark:text-slate-400">已載入成績筆數</span>
-                                    <span className="font-bold text-indigo-600 dark:text-indigo-400 text-lg">{filesData.length}</span>
+                            {availableFields.length > 0 && (
+                                <div className="space-y-3">
+                                    <div className="flex justify-between items-center">
+                                        <label className="text-xs font-bold text-slate-400 uppercase tracking-widest">顯示欄位篩選</label>
+                                        <button onClick={() => setSelectedFields(selectedFields.length === availableFields.length ? [] : availableFields)}
+                                            className="text-[10px] text-indigo-500 hover:underline">
+                                            {selectedFields.length === availableFields.length ? "取消全選" : "全選"}
+                                        </button>
+                                    </div>
+                                    <div className="bg-slate-50 dark:bg-slate-850 rounded-xl p-3 border border-slate-100 dark:border-slate-700 max-h-56 overflow-y-auto custom-scrollbar space-y-1">
+                                        {availableFields.map(field => (
+                                            <label key={field} className="flex items-center gap-2 px-2 py-1.5 hover:bg-white dark:hover:bg-slate-800 rounded-md cursor-pointer transition-colors group">
+                                                <input type="checkbox" checked={selectedFields.includes(field)}
+                                                    onChange={(e) => {
+                                                        if (e.target.checked) setSelectedFields([...selectedFields, field]);
+                                                        else setSelectedFields(selectedFields.filter(f => f !== field));
+                                                    }}
+                                                    className="w-4 h-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500" />
+                                                <span className="text-sm text-slate-600 dark:text-slate-300 group-hover:text-indigo-600 truncate">{field}</span>
+                                            </label>
+                                        ))}
+                                    </div>
                                 </div>
-                                {filesData.length > 0 && (
-                                    <button 
-                                        onClick={clearData}
-                                        className="mt-4 w-full flex items-center justify-center gap-1 py-2 text-sm font-medium text-red-600 bg-red-50 hover:bg-red-100 dark:bg-red-900/20 dark:text-red-400 dark:hover:bg-red-900/40 rounded-lg transition-colors"
-                                    >
-                                        <TrashIcon className="w-4 h-4" /> 淨空所有資料
-                                    </button>
-                                )}
+                            )}
+                            <div className="pt-4 border-t border-slate-100 dark:border-slate-700 space-y-2">
+                                <div className="flex justify-between text-sm"><span className="text-slate-400">已載入總筆數</span><span className="font-mono font-bold dark:text-white">{filesData.length}</span></div>
+                                <div className="flex justify-between text-sm"><span className="text-slate-400">科目數量</span><span className="font-mono font-bold dark:text-white">{[...new Set(filesData.map(d => d._meta?.subject))].filter(Boolean).length}</span></div>
+                                <button onClick={() => { setFilesData([]); setAvailableFields([]); setSelectedFields([]); setSearchResults([]); setHasSearched(false); setCompareResults([]); setCompareSearched(false); }}
+                                    className="text-xs text-red-400 hover:text-red-500 flex items-center gap-1 mt-2">
+                                    <Icon name="trash-2" className="w-3 h-3"/> 清除所有資料
+                                </button>
                             </div>
+
+                            {/* 資安說明 */}
+                            <SecurityNotice />
                         </div>
                     </div>
 
-                    {/* 主要內容區：搜尋列與顯示結果 */}
-                    <div className="flex-1 flex flex-col relative h-screen overflow-hidden">
-                        {/* 拖曳覆蓋遮罩 */}
-                        {isDragging && (
-                            <div className="absolute inset-0 z-50 bg-indigo-500/10 backdrop-blur-sm border-4 border-indigo-500 border-dashed m-4 rounded-2xl flex items-center justify-center pointer-events-none transition-all">
-                                <div className="bg-white dark:bg-slate-800 p-8 rounded-xl shadow-2xl flex flex-col items-center">
-                                    <div className="bg-indigo-100 dark:bg-indigo-900 p-4 rounded-full mb-4">
-                                        <UploadIcon className="text-indigo-600 dark:text-indigo-400 w-10 h-10" />
-                                    </div>
-                                    <p className="text-xl font-bold text-slate-800 dark:text-white">放開滑鼠以匯入檔案</p>
-                                    <p className="text-slate-500 mt-2 text-sm">系統將自動剔除學校、科目等非欄位列</p>
-                                </div>
-                            </div>
-                        )}
-
-                        {/* 頂部搜尋列 */}
-                        <div className="p-6 border-b border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 shrink-0 shadow-sm z-0">
-                            <div className="max-w-3xl mx-auto">
-                                <div className="relative flex items-center">
-                                    <div className="absolute left-4 text-slate-400">
-                                        <SearchIcon className="w-6 h-6" />
-                                    </div>
-                                    <input 
-                                        type="text" 
-                                        placeholder="輸入 學號 或 姓名 進行查詢..." 
-                                        className="w-full pl-14 pr-24 py-4 rounded-xl border border-slate-300 dark:border-slate-600 bg-slate-50 dark:bg-slate-900 text-slate-800 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent transition-shadow text-lg placeholder-slate-400 dark:placeholder-slate-500"
-                                        value={searchTerm}
-                                        onChange={(e) => setSearchTerm(e.target.value)}
-                                        onKeyPress={handleKeyPress}
-                                        disabled={filesData.length === 0}
-                                    />
-                                    <button 
-                                        className={`absolute right-2 px-6 py-2 rounded-lg font-medium transition-colors ${filesData.length === 0 ? 'bg-slate-200 text-slate-400 cursor-not-allowed dark:bg-slate-700 dark:text-slate-500' : 'bg-indigo-600 text-white hover:bg-indigo-700'}`}
-                                        onClick={handleSearch}
-                                        disabled={filesData.length === 0}
-                                    >
-                                        查詢
+                    {/* ── 右側主區域 ── */}
+                    <div className="flex-1 flex flex-col bg-slate-50 dark:bg-slate-900 overflow-hidden">
+                        <div className="bg-white dark:bg-slate-800 border-b border-slate-200 dark:border-slate-700 z-10">
+                            {/* 分頁標籤 */}
+                            <div className="flex gap-0 border-b border-slate-100 dark:border-slate-700 px-6">
+                                {[
+                                    { id: 'search', icon: 'search', label: '學生查詢' },
+                                    { id: 'compare', icon: 'git-compare', label: '跨學期比較' },
+                                ].map(tab => (
+                                    <button key={tab.id} onClick={() => setActiveTab(tab.id)}
+                                        className={`flex items-center gap-2 px-5 py-3.5 text-sm font-semibold transition-colors ${activeTab === tab.id ? 'tab-active' : 'text-slate-400 hover:text-slate-600 dark:hover:text-slate-300'}`}>
+                                        <Icon name={tab.icon} className="w-4 h-4"/>{tab.label}
                                     </button>
-                                </div>
-                                {filesData.length === 0 && (
-                                    <p className="text-sm text-amber-600 dark:text-amber-400 mt-2 ml-2 flex items-center gap-1">
-                                        <svg xmlns="http://www.w3.org/2000/svg" className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
-                                        請先由左側面板匯入成績檔案後再進行搜尋。
-                                    </p>
+                                ))}
+                            </div>
+                            {/* 搜尋列 */}
+                            <div className="p-4 px-6">
+                                {activeTab === 'search' ? (
+                                    <div className="max-w-4xl mx-auto flex gap-3">
+                                        <div className="relative flex-1">
+                                            <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none text-slate-400"><Icon name="search" className="w-5 h-5" /></div>
+                                            <input type="text" value={searchTerm}
+                                                onChange={(e) => setSearchTerm(e.target.value)}
+                                                onKeyDown={(e) => e.key === 'Enter' && handleSearch()}
+                                                className="block w-full pl-12 pr-4 py-3 bg-slate-100 dark:bg-slate-900 border-transparent focus:bg-white dark:focus:bg-slate-950 focus:ring-2 focus:ring-indigo-500 rounded-2xl transition-all dark:text-white"
+                                                placeholder="輸入學生姓名或學號..." />
+                                        </div>
+                                        <button onClick={handleSearch}
+                                            className="px-8 py-3 bg-indigo-600 text-white font-bold rounded-2xl hover:bg-indigo-700 shadow-lg shadow-indigo-100 dark:shadow-none transition-all active:scale-95">搜尋</button>
+                                        {hasSearched && searchResults.length > 0 && (
+                                            <ExportDropdown
+                                                onExcelAll={() => exportToExcel(searchResults, selectedFields, `搜尋結果_${appliedSearchTerm}`)}
+                                                onCsvAll={() => exportToCSV(searchResults, selectedFields, `搜尋結果_${appliedSearchTerm}`)}
+                                            />
+                                        )}
+                                    </div>
+                                ) : (
+                                    <div className="max-w-4xl mx-auto flex gap-3">
+                                        <div className="relative flex-1">
+                                            <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none text-slate-400"><Icon name="user" className="w-4 h-4" /></div>
+                                            <input type="text" value={compareStudentId}
+                                                onChange={(e) => setCompareStudentId(e.target.value)}
+                                                onKeyDown={(e) => e.key === 'Enter' && handleCompareSearch()}
+                                                list="student-list"
+                                                className="block w-full pl-10 pr-4 py-3 bg-slate-100 dark:bg-slate-900 border-transparent focus:bg-white dark:focus:bg-slate-950 focus:ring-2 focus:ring-cyan-500 rounded-2xl transition-all dark:text-white"
+                                                placeholder="輸入姓名或學號（先載入多個學期的檔案）" />
+                                            <datalist id="student-list">
+                                                {allStudents.map(s => <option key={s['學號']} value={s['姓名']}>{s['學號']} {s['姓名']}</option>)}
+                                            </datalist>
+                                        </div>
+                                        <button onClick={handleCompareSearch}
+                                            className="px-8 py-3 bg-cyan-600 text-white font-bold rounded-2xl hover:bg-cyan-700 shadow-lg transition-all active:scale-95">比較</button>
+                                        {compareSearched && compareResults.length > 0 && (
+                                            <ExportDropdown
+                                                onExcelAll={() => exportStudentReport(compareResults, compareResults[0]?.['姓名'], compareResults[0]?.['學號'])}
+                                                onCsvAll={() => exportToCSV(compareResults, selectedFields, `跨學期_${compareStudentId}`)}
+                                            />
+                                        )}
+                                    </div>
                                 )}
                             </div>
                         </div>
 
-                        {/* 內容呈現區 */}
-                        <div className="flex-1 overflow-y-auto p-6 bg-slate-50 dark:bg-slate-900 custom-scrollbar">
-                            <div className="max-w-5xl mx-auto pb-10">
+                        {/* ── 內容區 ── */}
+                        <div className="flex-1 overflow-y-auto p-6 custom-scrollbar">
+                            <div className="max-w-4xl mx-auto space-y-8">
                                 {isLoading && (
-                                    <div className="flex flex-col items-center justify-center py-20">
-                                        <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-indigo-600 dark:border-indigo-400 mb-4 border-t-transparent"></div>
-                                        <p className="text-slate-600 dark:text-slate-400 font-medium">正在處理資料並自動對齊表頭...</p>
-                                    </div>
-                                )}
-                                
-                                {!isLoading && !hasSearched && filesData.length > 0 && (
-                                    <div className="text-center py-20">
-                                        <div className="bg-indigo-50 dark:bg-indigo-900/30 w-24 h-24 rounded-full flex items-center justify-center mx-auto mb-6">
-                                            <SearchIcon className="w-10 h-10 text-indigo-400 dark:text-indigo-500" />
-                                        </div>
-                                        <h3 className="text-xl font-bold text-slate-700 dark:text-slate-300 mb-2">資料庫已就緒</h3>
-                                        <p className="text-slate-500 dark:text-slate-400">目前共載入 {filesData.length} 筆成績，請在上方輸入學號或姓名查詢。</p>
+                                    <div className="flex flex-col items-center justify-center py-20 animate-pulse text-slate-400">
+                                        <Icon name="loader-2" className="w-12 h-12 animate-spin mb-4" />
+                                        <p>正在解析檔案結構...</p>
                                     </div>
                                 )}
 
-                                {!isLoading && !hasSearched && filesData.length === 0 && (
-                                    <div className="text-center py-28 border-2 border-dashed border-slate-300 dark:border-slate-700 rounded-2xl bg-white/50 dark:bg-slate-800/50">
-                                        <UploadIcon className="w-16 h-16 text-slate-300 dark:text-slate-600 mx-auto mb-4" />
-                                        <h3 className="text-xl font-bold text-slate-600 dark:text-slate-400 mb-2">尚無資料</h3>
-                                        <p className="text-slate-500 dark:text-slate-500">請拖曳檔案至此畫面，系統將自動剔除多餘表頭並整理欄位</p>
-                                    </div>
+                                {/* ══ 學生查詢頁 ══ */}
+                                {!isLoading && activeTab === 'search' && (
+                                    <>
+                                        {!hasSearched && (
+                                            <div className="text-center py-24 opacity-40">
+                                                <Icon name="search" className="w-20 h-20 mx-auto mb-4" />
+                                                <p className="text-xl font-medium">請輸入關鍵字開始查詢</p>
+                                                <p className="text-sm mt-2">支援跨檔案、跨學期搜尋</p>
+                                            </div>
+                                        )}
+                                        {hasSearched && searchResults.length === 0 && (
+                                            <div className="text-center py-20 bg-white dark:bg-slate-800 rounded-3xl border border-slate-100 dark:border-slate-700 shadow-sm">
+                                                <Icon name="user-x" className="w-16 h-16 mx-auto mb-4 text-slate-200" />
+                                                <h3 className="text-xl font-bold text-slate-700 dark:text-slate-300">查無資料</h3>
+                                                <p className="text-slate-400 mt-2">找不到符合「{appliedSearchTerm}」的學生紀錄</p>
+                                            </div>
+                                        )}
+                                        {hasSearched && searchResults.length > 0 && (
+                                            <div className="space-y-10">
+                                                {Object.entries(
+                                                    searchResults.reduce((acc, row) => {
+                                                        const key = `${row['學號']}_${row['姓名']}`;
+                                                        if (!acc[key]) acc[key] = [];
+                                                        acc[key].push(row); return acc;
+                                                    }, {})
+                                                ).map(([idName, records]) => {
+                                                    const [id, name] = idName.split('_');
+                                                    return (
+                                                        <div key={idName} className="bg-white dark:bg-slate-800 rounded-3xl shadow-xl shadow-slate-200/50 dark:shadow-none border border-slate-100 dark:border-slate-700 overflow-hidden fade-in">
+                                                            <div className="p-6 bg-gradient-to-r from-indigo-600 to-violet-600 text-white flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
+                                                                <div className="flex items-center gap-4">
+                                                                    <div className="w-16 h-16 bg-white/20 backdrop-blur-md rounded-2xl flex items-center justify-center text-2xl font-bold">{name[0]}</div>
+                                                                    <div>
+                                                                        <h2 className="text-2xl font-black tracking-tight">{name}</h2>
+                                                                        <p className="opacity-80 font-mono text-sm">學號：{id}</p>
+                                                                    </div>
+                                                                </div>
+                                                                <div className="flex items-center gap-3">
+                                                                    <span className="px-3 py-1 bg-white/20 rounded-full text-xs font-bold">{records[0].班級 || "未知班級"}</span>
+                                                                    <button onClick={() => exportStudentReport(records, name, id)}
+                                                                        className="flex items-center gap-1.5 px-3 py-1.5 bg-white/20 hover:bg-white/30 rounded-xl text-xs font-semibold transition-all">
+                                                                        <Icon name="download" className="w-3.5 h-3.5"/> 匯出個人報表
+                                                                    </button>
+                                                                </div>
+                                                            </div>
+                                                            <div className="p-6 space-y-6">
+                                                                <div>
+                                                                    <h3 className="text-sm font-bold text-slate-400 mb-3 flex items-center gap-2"><Icon name="bar-chart-2" className="w-4 h-4"/> 成績分佈</h3>
+                                                                    <StudentAnalysis studentData={records} selectedFields={selectedFields} />
+                                                                </div>
+                                                                <div>
+                                                                    <h3 className="text-sm font-bold text-slate-400 mb-3 flex items-center gap-2"><Icon name="list" className="w-4 h-4"/> 詳細科目成績</h3>
+                                                                    <div className="grid grid-cols-1 gap-4">
+                                                                        {records.map((row, idx) => (
+                                                                            <div key={idx} className="p-5 rounded-2xl border border-slate-100 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/30">
+                                                                                <div className="flex justify-between items-start mb-4">
+                                                                                    <div>
+                                                                                        <h4 className="font-bold text-slate-800 dark:text-slate-100 text-lg">{row._meta.subject}</h4>
+                                                                                        <p className="text-xs text-slate-400">來源：{row._meta.fileName} ({row._meta.sheetName})</p>
+                                                                                    </div>
+                                                                                    {row._meta.teacher && <span className="text-xs font-medium text-indigo-500 bg-indigo-50 dark:bg-indigo-900/30 px-2 py-1 rounded">教師：{row._meta.teacher}</span>}
+                                                                                </div>
+                                                                                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
+                                                                                    {selectedFields.map(f => {
+                                                                                        if (row[f] === undefined || row[f] === null || row[f] === "") return null;
+                                                                                        const score = parseFloat(row[f]);
+                                                                                        return (
+                                                                                            <div key={f} className={`p-3 rounded-xl border shadow-sm ${getScoreBg(score)}`}>
+                                                                                                <p className="text-[10px] text-slate-400 font-bold mb-1 truncate" title={f}>{f}</p>
+                                                                                                <p className={`text-lg font-black ${getScoreColor(score)}`}>{row[f]}</p>
+                                                                                            </div>
+                                                                                        );
+                                                                                    })}
+                                                                                </div>
+                                                                            </div>
+                                                                        ))}
+                                                                    </div>
+                                                                </div>
+                                                            </div>
+                                                        </div>
+                                                    );
+                                                })}
+                                            </div>
+                                        )}
+                                    </>
                                 )}
 
-                                {!isLoading && hasSearched && searchResults.length === 0 && (
-                                    <div className="text-center py-20 bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700">
-                                        <p className="text-lg font-medium text-slate-600 dark:text-slate-400">
-                                            找不到與「<span className="text-indigo-600 dark:text-indigo-400 font-bold">{appliedSearchTerm}</span>」相關的成績紀錄
-                                        </p>
-                                        <p className="text-sm text-slate-500 mt-2">請確認輸入的學號或姓名是否正確，或是否尚未載入該檔案。</p>
-                                    </div>
-                                )}
+                                {/* ══ 跨學期比較頁 ══ */}
+                                {!isLoading && activeTab === 'compare' && (
+                                    <>
+                                        {!compareSearched && (
+                                            <div className="text-center py-24 opacity-40">
+                                                <Icon name="git-compare" className="w-20 h-20 mx-auto mb-4" />
+                                                <p className="text-xl font-medium">跨學期成績比較</p>
+                                                <p className="text-sm mt-2 max-w-xs mx-auto">請先載入多個不同學期的成績檔案，再輸入學生姓名進行比較</p>
+                                            </div>
+                                        )}
+                                        {compareSearched && compareResults.length === 0 && (
+                                            <div className="text-center py-20 bg-white dark:bg-slate-800 rounded-3xl border border-slate-100 dark:border-slate-700">
+                                                <Icon name="user-x" className="w-16 h-16 mx-auto mb-4 text-slate-200" />
+                                                <h3 className="text-xl font-bold text-slate-700 dark:text-slate-300">查無資料</h3>
+                                            </div>
+                                        )}
+                                        {compareSearched && compareResults.length > 0 && compareMatrix && (() => {
+                                            const name = compareResults[0]['姓名'];
+                                            const id = compareResults[0]['學號'];
+                                            const { subjects, semesters } = compareMatrix;
+                                            return (
+                                                <div className="space-y-8 fade-in">
+                                                    {/* 學生標題 */}
+                                                    <div className="p-6 bg-gradient-to-r from-cyan-600 to-teal-600 text-white rounded-3xl flex items-center justify-between">
+                                                        <div className="flex items-center gap-4">
+                                                            <div className="w-14 h-14 bg-white/20 rounded-2xl flex items-center justify-center text-2xl font-bold">{name[0]}</div>
+                                                            <div>
+                                                                <h2 className="text-2xl font-black">{name}</h2>
+                                                                <p className="opacity-80 font-mono text-sm">學號：{id} ｜ {compareResults[0]['班級']}</p>
+                                                            </div>
+                                                        </div>
+                                                        <div className="text-right">
+                                                            <p className="text-xs opacity-70">涵蓋檔案</p>
+                                                            <p className="font-bold text-lg">{semesters.length} 份</p>
+                                                        </div>
+                                                    </div>
 
-                                {!isLoading && hasSearched && searchResults.length > 0 && (
-                                    <div>
-                                        <p className="text-sm text-slate-500 dark:text-slate-400 mb-4 bg-indigo-50 dark:bg-indigo-900/20 inline-block px-4 py-1.5 rounded-full border border-indigo-100 dark:border-indigo-800/50">
-                                            為您找到 <span className="font-bold text-indigo-600 dark:text-indigo-400">{searchResults.length}</span> 筆相關紀錄
-                                        </p>
-                                        {renderResults()}
-                                    </div>
+                                                    {/* 趨勢折線圖 */}
+                                                    <div className="bg-white dark:bg-slate-800 rounded-2xl p-6 border border-slate-100 dark:border-slate-700 shadow-sm">
+                                                        <h3 className="text-sm font-bold text-slate-400 mb-4 flex items-center gap-2"><Icon name="trending-up" className="w-4 h-4"/> 學期成績趨勢</h3>
+                                                        <SemesterCompareChart records={compareResults} />
+                                                    </div>
+
+                                                    {/* 對照表格 */}
+                                                    <div className="bg-white dark:bg-slate-800 rounded-2xl border border-slate-100 dark:border-slate-700 shadow-sm overflow-hidden">
+                                                        <div className="p-5 border-b border-slate-100 dark:border-slate-700">
+                                                            <h3 className="text-sm font-bold text-slate-400 flex items-center gap-2"><Icon name="table" className="w-4 h-4"/> 各科成績對照表</h3>
+                                                        </div>
+                                                        <div className="overflow-x-auto custom-scrollbar">
+                                                            <table className="w-full text-sm">
+                                                                <thead>
+                                                                    <tr className="bg-slate-50 dark:bg-slate-900/40">
+                                                                        <th className="text-left px-5 py-3 text-xs font-bold text-slate-400 whitespace-nowrap">科目</th>
+                                                                        {semesters.map(s => <th key={s} className="px-4 py-3 text-xs font-bold text-slate-400 whitespace-nowrap text-center">{s}</th>)}
+                                                                        <th className="px-4 py-3 text-xs font-bold text-slate-400 text-center whitespace-nowrap">進退步</th>
+                                                                    </tr>
+                                                                </thead>
+                                                                <tbody className="divide-y divide-slate-100 dark:divide-slate-700">
+                                                                    {subjects.map(subj => {
+                                                                        const semMap = {};
+                                                                        compareResults.filter(r => r._meta.subject === subj).forEach(r => {
+                                                                            semMap[r._meta.fileName.replace(/\.xlsx?$/,'').slice(-12)] = parseFloat(r['學期成績'] ?? '');
+                                                                        });
+                                                                        const vals = semesters.map(s => semMap[s]);
+                                                                        const valid = vals.filter(v => !isNaN(v));
+                                                                        const trend = valid.length >= 2 ? (valid[valid.length-1] - valid[0]) : null;
+                                                                        return (
+                                                                            <tr key={subj} className="hover:bg-slate-50 dark:hover:bg-slate-900/20 transition-colors">
+                                                                                <td className="px-5 py-3.5 font-semibold text-slate-700 dark:text-slate-200 whitespace-nowrap">{subj}</td>
+                                                                                {semesters.map(s => {
+                                                                                    const sc = semMap[s];
+                                                                                    return (
+                                                                                        <td key={s} className="px-4 py-3.5 text-center">
+                                                                                            {isNaN(sc) ? <span className="text-slate-300">—</span> : (
+                                                                                                <span className={`inline-block px-3 py-1 rounded-lg font-bold text-sm ${sc >= 90 ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-400' : sc >= 60 ? 'bg-indigo-50 text-indigo-700 dark:bg-indigo-900/30 dark:text-indigo-400' : 'bg-red-50 text-red-600 dark:bg-red-900/30 dark:text-red-400'}`}>{sc}</span>
+                                                                                            )}
+                                                                                        </td>
+                                                                                    );
+                                                                                })}
+                                                                                <td className="px-4 py-3.5 text-center">
+                                                                                    {trend === null ? <span className="text-slate-300">—</span> : (
+                                                                                        <span className={`flex items-center justify-center gap-1 font-bold text-sm ${trend > 0 ? 'text-emerald-500' : trend < 0 ? 'text-red-400' : 'text-slate-400'}`}>
+                                                                                            <Icon name={trend > 0 ? 'trending-up' : trend < 0 ? 'trending-down' : 'minus'} className="w-4 h-4"/>
+                                                                                            {trend > 0 ? '+' : ''}{trend.toFixed(1)}
+                                                                                        </span>
+                                                                                    )}
+                                                                                </td>
+                                                                            </tr>
+                                                                        );
+                                                                    })}
+                                                                </tbody>
+                                                            </table>
+                                                        </div>
+                                                    </div>
+
+                                                    {/* 各學期詳細 */}
+                                                    <div className="space-y-4">
+                                                        <h3 className="text-sm font-bold text-slate-400 flex items-center gap-2"><Icon name="layers" className="w-4 h-4"/> 各學期詳細成績</h3>
+                                                        {semesters.map(sem => {
+                                                            const semRows = compareResults.filter(r => r._meta.fileName.replace(/\.xlsx?$/,'').slice(-12) === sem);
+                                                            return (
+                                                                <div key={sem} className="bg-white dark:bg-slate-800 rounded-2xl border border-slate-100 dark:border-slate-700 shadow-sm overflow-hidden">
+                                                                    <div className="px-5 py-3 bg-slate-50 dark:bg-slate-900/40 border-b border-slate-100 dark:border-slate-700">
+                                                                        <span className="font-bold text-slate-600 dark:text-slate-300 text-sm">{sem}</span>
+                                                                    </div>
+                                                                    <div className="p-4 grid grid-cols-1 md:grid-cols-2 gap-4">
+                                                                        {semRows.map((row, idx) => (
+                                                                            <div key={idx} className="rounded-xl border border-slate-100 dark:border-slate-700 p-4 bg-slate-50 dark:bg-slate-900/20">
+                                                                                <div className="flex justify-between mb-3">
+                                                                                    <span className="font-bold text-slate-700 dark:text-slate-200">{row._meta.subject}</span>
+                                                                                    {row._meta.teacher && <span className="text-xs text-indigo-400">{row._meta.teacher}</span>}
+                                                                                </div>
+                                                                                <div className="grid grid-cols-2 gap-2">
+                                                                                    {selectedFields.map(f => {
+                                                                                        if (row[f] === undefined || row[f] === null || row[f] === "") return null;
+                                                                                        const score = parseFloat(row[f]);
+                                                                                        return (
+                                                                                            <div key={f} className={`p-2 rounded-lg border ${getScoreBg(score)}`}>
+                                                                                                <p className="text-[9px] text-slate-400 font-bold truncate">{f}</p>
+                                                                                                <p className={`font-black text-base ${getScoreColor(score)}`}>{row[f]}</p>
+                                                                                            </div>
+                                                                                        );
+                                                                                    })}
+                                                                                </div>
+                                                                            </div>
+                                                                        ))}
+                                                                    </div>
+                                                                </div>
+                                                            );
+                                                        })}
+                                                    </div>
+                                                </div>
+                                            );
+                                        })()}
+                                    </>
                                 )}
                             </div>
                         </div>
