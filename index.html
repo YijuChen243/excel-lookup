@@ -112,54 +112,141 @@
             XLSX.writeFile(wb, `${name}(${id})_成績報表_${new Date().toLocaleDateString('zh-TW').replace(/\//g,'-')}.xlsx`);
         };
 
-        // ── 跨學期折線圖 ──
+        // ── 跨學期折線圖（科目篩選，僅顯示學期成績）──
         const SemesterCompareChart = ({ records }) => {
             const canvasRef = useRef(null);
             const chartRef = useRef(null);
+            const allSubjects = [...new Set(records.map(r => r._meta.subject))];
+            // 預設選第一個科目
+            const [selectedSubject, setSelectedSubject] = useState(allSubjects[0] || '');
+
             useEffect(() => {
-                if (!canvasRef.current) return;
+                if (allSubjects.length > 0 && !allSubjects.includes(selectedSubject)) {
+                    setSelectedSubject(allSubjects[0]);
+                }
+            }, [records]);
+
+            useEffect(() => {
+                if (!canvasRef.current || !selectedSubject) return;
                 if (chartRef.current) chartRef.current.destroy();
-                const colors = ['#6366f1','#06b6d4','#10b981','#f59e0b','#ef4444','#8b5cf6'];
-                const allLabels = [...new Set(records.map(r => r._meta.fileName.replace(/\.xlsx?$/,'').slice(-12)))];
-                const subjectMap = {};
-                records.forEach(r => {
-                    const subj = r._meta.subject;
-                    if (!subjectMap[subj]) subjectMap[subj] = {};
+                const filtered = records.filter(r => r._meta.subject === selectedSubject);
+                // 以完整檔名為標籤，並依檔名排序（第1學期→第2學期）
+                const allLabels = [...new Set(filtered.map(r => r._meta.fileName.replace(/\.xlsx?$/, '')))]
+                    .sort();
+                const pts = {};
+                filtered.forEach(r => {
                     const sc = parseFloat(r['學期成績'] ?? '');
-                    const label = r._meta.fileName.replace(/\.xlsx?$/,'').slice(-12);
-                    if (!isNaN(sc)) subjectMap[subj][label] = sc;
+                    const label = r._meta.fileName.replace(/\.xlsx?$/, '');
+                    if (!isNaN(sc)) pts[label] = sc;
                 });
-                const datasets = Object.entries(subjectMap).map(([subj, pts], ci) => ({
-                    label: subj,
-                    data: allLabels.map(l => pts[l] ?? null),
-                    borderColor: colors[ci % colors.length],
-                    backgroundColor: colors[ci % colors.length] + '33',
-                    pointBackgroundColor: colors[ci % colors.length],
-                    pointRadius: 6, pointHoverRadius: 8,
-                    tension: 0.4, fill: false
-                })).filter(d => d.data.some(v => v !== null));
-                if (!datasets.length) return;
+                const data = allLabels.map(l => pts[l] ?? null);
+                if (data.every(v => v === null)) return;
+                const color = '#6366f1';
                 const ctx = canvasRef.current.getContext('2d');
                 chartRef.current = new Chart(ctx, {
                     type: 'line',
-                    data: { labels: allLabels, datasets },
+                    data: {
+                        labels: allLabels,
+                        datasets: [{
+                            label: selectedSubject,
+                            data,
+                            borderColor: color,
+                            backgroundColor: color + '22',
+                            pointBackgroundColor: color,
+                            pointRadius: 7, pointHoverRadius: 9,
+                            tension: 0.35, fill: true
+                        }]
+                    },
                     options: {
                         responsive: true, maintainAspectRatio: false,
-                        plugins: { legend: { position: 'bottom', labels: { font: { size: 11 }, boxWidth: 12 } }, tooltip: { mode: 'index', intersect: false } },
-                        scales: { y: { min: 0, max: 100, grid: { color: 'rgba(148,163,184,0.15)' }, ticks: { callback: v => v + '分' } }, x: { grid: { display: false } } }
+                        plugins: {
+                            legend: { display: false },
+                            tooltip: {
+                                callbacks: {
+                                    title: items => items[0].label,
+                                    label: item => `學期成績：${item.raw} 分`
+                                }
+                            }
+                        },
+                        scales: {
+                            y: {
+                                min: Math.max(0, Math.floor((Math.min(...data.filter(v=>v!==null)) - 10) / 10) * 10),
+                                max: Math.min(100, Math.ceil((Math.max(...data.filter(v=>v!==null)) + 10) / 10) * 10),
+                                grid: { color: 'rgba(148,163,184,0.15)' },
+                                ticks: { stepSize: 10, callback: v => v + '分' }
+                            },
+                            x: { grid: { display: false }, ticks: { maxRotation: 30, font: { size: 11 } } }
+                        }
                     }
                 });
-            }, [records]);
+            }, [records, selectedSubject]);
+
             const hasData = records.some(r => !isNaN(parseFloat(r['學期成績'])));
             if (!hasData) return (
                 <div className="h-48 flex items-center justify-center text-slate-400 text-sm bg-slate-50 dark:bg-slate-900/30 rounded-xl">
                     <Icon name="bar-chart-2" className="w-5 h-5 mr-2"/> 需要多個學期的「學期成績」欄位才能顯示趨勢
                 </div>
             );
-            return <div className="h-56 w-full bg-white dark:bg-slate-900/30 rounded-xl p-3 border border-slate-100 dark:border-slate-700"><canvas ref={canvasRef}></canvas></div>;
+            return (
+                <div>
+                    <div className="mb-3 flex items-center gap-2">
+                        <label className="text-xs font-bold text-slate-400 whitespace-nowrap">顯示科目：</label>
+                        <select value={selectedSubject} onChange={e => setSelectedSubject(e.target.value)}
+                            className="text-sm px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-600 bg-slate-50 dark:bg-slate-900 text-slate-700 dark:text-slate-200 focus:ring-2 focus:ring-cyan-400 outline-none">
+                            {allSubjects.map(s => <option key={s} value={s}>{s}</option>)}
+                        </select>
+                    </div>
+                    <div className="h-56 w-full bg-white dark:bg-slate-900/30 rounded-xl p-3 border border-slate-100 dark:border-slate-700">
+                        <canvas ref={canvasRef}></canvas>
+                    </div>
+                </div>
+            );
         };
 
-        // ── 成績長條圖 ──
+        // ── 班級排名百分位工具 ──
+        const getRankLabel = (score, allScores) => {
+            const valid = allScores.filter(s => !isNaN(s)).sort((a, b) => b - a);
+            if (!valid.length || isNaN(score)) return null;
+            const rank = valid.indexOf(score);
+            // 找最接近（同分可能多人）
+            const exactRank = valid.findIndex(s => s <= score);
+            const pct = ((exactRank) / valid.length) * 100;
+            if (pct < 5)  return { label: '前 5%',  color: 'bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-300', icon: 'award' };
+            if (pct < 10) return { label: '前 10%', color: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-400', icon: 'trending-up' };
+            if (pct < 50) return { label: '中位偏上', color: 'bg-indigo-100 text-indigo-700 dark:bg-indigo-900/30 dark:text-indigo-400', icon: 'bar-chart-2' };
+            if (pct < 90) return { label: '中位偏下', color: 'bg-slate-100 text-slate-600 dark:bg-slate-700 dark:text-slate-300', icon: 'minus' };
+            if (pct < 95) return { label: '後 10%',  color: 'bg-orange-100 text-orange-600 dark:bg-orange-900/30 dark:text-orange-400', icon: 'trending-down' };
+            return { label: '後 5%', color: 'bg-red-100 text-red-600 dark:bg-red-900/30 dark:text-red-400', icon: 'alert-circle' };
+        };
+
+        // ── 科目排名列 ──
+        const SubjectRankBadges = ({ studentRecord, allFilesData }) => {
+            const subject = studentRecord._meta.subject;
+            const fileName = studentRecord._meta.fileName;
+            const studentScore = parseFloat(studentRecord['學期成績'] ?? '');
+            if (isNaN(studentScore)) return null;
+
+            // 找同一科目、同一來源檔案的所有同學學期成績
+            const classScores = allFilesData
+                .filter(r => r._meta.subject === subject && r._meta.fileName === fileName)
+                .map(r => parseFloat(r['學期成績'] ?? ''))
+                .filter(s => !isNaN(s));
+            if (classScores.length < 2) return null;
+
+            const info = getRankLabel(studentScore, classScores);
+            if (!info) return null;
+            return (
+                <div className="mt-3 flex items-center gap-2 flex-wrap">
+                    <span className="text-[10px] text-slate-400 font-bold">班級排名：</span>
+                    <span className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold ${info.color}`}>
+                        <Icon name={info.icon} className="w-3 h-3"/> {info.label}
+                    </span>
+                    <span className="text-[10px] text-slate-400">（共 {classScores.length} 人）</span>
+                </div>
+            );
+        };
+
+
         const StudentAnalysis = ({ studentData, selectedFields }) => {
             const canvasRef = useRef(null);
             const chartRef = useRef(null);
@@ -289,6 +376,21 @@
             const [compareStudentId, setCompareStudentId] = useState('');
             const [compareResults, setCompareResults] = useState([]);
             const [compareSearched, setCompareSearched] = useState(false);
+            const [hasCachedData, setHasCachedData] = useState(false);
+            const [cachedMeta, setCachedMeta] = useState(null);
+
+            useEffect(() => {
+                try {
+                    const raw = localStorage.getItem('gradeSystemCache');
+                    if (raw) {
+                        const parsed = JSON.parse(raw);
+                        if (parsed && parsed.rows && parsed.rows.length > 0) {
+                            setHasCachedData(true);
+                            setCachedMeta(parsed.meta);
+                        }
+                    }
+                } catch {}
+            }, []);
 
             useEffect(() => {
                 if (window.matchMedia('(prefers-color-scheme: dark)').matches) setDarkMode(true);
@@ -363,7 +465,21 @@
                     result.fields.forEach(f => allFields.add(f));
                 }
                 const sortedFields = Array.from(allFields).sort();
-                setFilesData(prev => [...prev, ...allRows]);
+                setFilesData(prev => {
+                    const merged = [...prev, ...allRows];
+                    // 儲存至 localStorage（最多 4MB）
+                    try {
+                        const meta = {
+                            savedAt: new Date().toLocaleString('zh-TW'),
+                            rowCount: merged.length,
+                            subjects: [...new Set(merged.map(r => r._meta?.subject).filter(Boolean))]
+                        };
+                        localStorage.setItem('gradeSystemCache', JSON.stringify({ rows: merged, fields: sortedFields, meta }));
+                        setHasCachedData(true);
+                        setCachedMeta(meta);
+                    } catch {}
+                    return merged;
+                });
                 setAvailableFields(sortedFields);
                 if (selectedFields.length === 0) {
                     const PRIORITY = ['學期成績', '段考_第一次', '段考_第二次', '段考_第三次'];
@@ -394,6 +510,25 @@
                 setCompareSearched(true);
             };
 
+            const loadCachedData = () => {
+                try {
+                    const raw = localStorage.getItem('gradeSystemCache');
+                    if (!raw) return;
+                    const parsed = JSON.parse(raw);
+                    if (!parsed || !parsed.rows) return;
+                    setFilesData(parsed.rows);
+                    const sortedFields = (parsed.fields || []).sort();
+                    setAvailableFields(sortedFields);
+                    if (selectedFields.length === 0) {
+                        const PRIORITY = ['學期成績', '段考_第一次', '段考_第二次', '段考_第三次'];
+                        const preSelected = sortedFields.filter(f => PRIORITY.includes(f));
+                        setSelectedFields(preSelected.length > 0 ? preSelected : sortedFields.filter(f => f === '學期成績'));
+                    }
+                    setSearchResults([]); setHasSearched(false);
+                    setCompareResults([]); setCompareSearched(false);
+                } catch {}
+            };
+
             const allStudents = useMemo(() => {
                 const seen = new Set();
                 return filesData.filter(d => { const k = `${d['學號']}_${d['姓名']}`; if (seen.has(k)) return false; seen.add(k); return true; });
@@ -402,7 +537,7 @@
             const compareMatrix = useMemo(() => {
                 if (!compareResults.length) return null;
                 const subjects = [...new Set(compareResults.map(r => r._meta.subject))];
-                const semesters = [...new Set(compareResults.map(r => r._meta.fileName.replace(/\.xlsx?$/,'').slice(-12)))];
+                const semesters = [...new Set(compareResults.map(r => r._meta.fileName.replace(/\.xlsx?$/, '')))].sort();
                 return { subjects, semesters };
             }, [compareResults]);
 
@@ -425,8 +560,25 @@
                                     className="w-full py-3 px-4 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl font-medium flex items-center justify-center gap-2 transition-all shadow-lg shadow-indigo-200 dark:shadow-none">
                                     <Icon name="file-plus" /> 選擇成績檔案
                                 </button>
-                                <input id="file-input" type="file" multiple className="hidden" onChange={(e) => handleFiles(e.target.files)} />
-                                <p className="text-[10px] text-center text-slate-400">支援 .xlsx, .csv（可多檔同時選取）</p>
+                                <button onClick={() => document.getElementById('folder-input').click()}
+                                    className="w-full py-3 px-4 bg-violet-600 hover:bg-violet-700 text-white rounded-xl font-medium flex items-center justify-center gap-2 transition-all shadow-lg shadow-violet-200 dark:shadow-none">
+                                    <Icon name="folder-open" /> 選擇資料夾匯入
+                                </button>
+                                <input id="file-input" type="file" multiple className="hidden" onChange={(e) => handleFiles(e.target.files)} accept=".xlsx,.xls,.csv" />
+                                <input id="folder-input" type="file" webkitdirectory="true" directory="true" multiple className="hidden" onChange={(e) => handleFiles(e.target.files)} />
+                                <p className="text-[10px] text-center text-slate-400">支援 .xlsx, .csv（可多檔或整個資料夾選取）</p>
+                                {hasCachedData && (
+                                    <button onClick={loadCachedData}
+                                        className="w-full py-2.5 px-4 bg-amber-50 dark:bg-amber-900/20 hover:bg-amber-100 dark:hover:bg-amber-900/30 border border-amber-200 dark:border-amber-700 text-amber-700 dark:text-amber-400 rounded-xl font-medium flex items-center justify-center gap-2 transition-all text-sm">
+                                        <Icon name="history" className="w-4 h-4"/>
+                                        <span>使用上次匯入資料</span>
+                                    </button>
+                                )}
+                                {hasCachedData && cachedMeta && (
+                                    <p className="text-[10px] text-center text-slate-400">
+                                        上次：{cachedMeta.savedAt}（{cachedMeta.rowCount} 筆）
+                                    </p>
+                                )}
                             </div>
                             {availableFields.length > 0 && (
                                 <div className="space-y-3">
@@ -455,7 +607,7 @@
                             <div className="pt-4 border-t border-slate-100 dark:border-slate-700 space-y-2">
                                 <div className="flex justify-between text-sm"><span className="text-slate-400">已載入總筆數</span><span className="font-mono font-bold dark:text-white">{filesData.length}</span></div>
                                 <div className="flex justify-between text-sm"><span className="text-slate-400">科目數量</span><span className="font-mono font-bold dark:text-white">{[...new Set(filesData.map(d => d._meta?.subject))].filter(Boolean).length}</span></div>
-                                <button onClick={() => { setFilesData([]); setAvailableFields([]); setSelectedFields([]); setSearchResults([]); setHasSearched(false); setCompareResults([]); setCompareSearched(false); }}
+                                <button onClick={() => { setFilesData([]); setAvailableFields([]); setSelectedFields([]); setSearchResults([]); setHasSearched(false); setCompareResults([]); setCompareSearched(false); try { localStorage.removeItem('gradeSystemCache'); } catch {} setHasCachedData(false); setCachedMeta(null); }}
                                     className="text-xs text-red-400 hover:text-red-500 flex items-center gap-1 mt-2">
                                     <Icon name="trash-2" className="w-3 h-3"/> 清除所有資料
                                 </button>
@@ -586,10 +738,6 @@
                                                             </div>
                                                             <div className="p-6 space-y-6">
                                                                 <div>
-                                                                    <h3 className="text-sm font-bold text-slate-400 mb-3 flex items-center gap-2"><Icon name="bar-chart-2" className="w-4 h-4"/> 成績分佈</h3>
-                                                                    <StudentAnalysis studentData={records} selectedFields={selectedFields} />
-                                                                </div>
-                                                                <div>
                                                                     <h3 className="text-sm font-bold text-slate-400 mb-3 flex items-center gap-2"><Icon name="list" className="w-4 h-4"/> 詳細科目成績</h3>
                                                                     <div className="grid grid-cols-1 gap-4">
                                                                         {records.map((row, idx) => (
@@ -667,65 +815,63 @@
                                                     <div className="bg-white dark:bg-slate-800 rounded-2xl p-6 border border-slate-100 dark:border-slate-700 shadow-sm">
                                                         <h3 className="text-sm font-bold text-slate-400 mb-4 flex items-center gap-2"><Icon name="trending-up" className="w-4 h-4"/> 學期成績趨勢</h3>
                                                         <SemesterCompareChart records={compareResults} />
-                                                    </div>
-
-                                                    {/* 對照表格 */}
-                                                    <div className="bg-white dark:bg-slate-800 rounded-2xl border border-slate-100 dark:border-slate-700 shadow-sm overflow-hidden">
-                                                        <div className="p-5 border-b border-slate-100 dark:border-slate-700">
-                                                            <h3 className="text-sm font-bold text-slate-400 flex items-center gap-2"><Icon name="table" className="w-4 h-4"/> 各科成績對照表</h3>
-                                                        </div>
-                                                        <div className="overflow-x-auto custom-scrollbar">
-                                                            <table className="w-full text-sm">
-                                                                <thead>
-                                                                    <tr className="bg-slate-50 dark:bg-slate-900/40">
-                                                                        <th className="text-left px-5 py-3 text-xs font-bold text-slate-400 whitespace-nowrap">科目</th>
-                                                                        {semesters.map(s => <th key={s} className="px-4 py-3 text-xs font-bold text-slate-400 whitespace-nowrap text-center">{s}</th>)}
-                                                                        <th className="px-4 py-3 text-xs font-bold text-slate-400 text-center whitespace-nowrap">進退步</th>
-                                                                    </tr>
-                                                                </thead>
-                                                                <tbody className="divide-y divide-slate-100 dark:divide-slate-700">
-                                                                    {subjects.map(subj => {
-                                                                        const semMap = {};
-                                                                        compareResults.filter(r => r._meta.subject === subj).forEach(r => {
-                                                                            semMap[r._meta.fileName.replace(/\.xlsx?$/,'').slice(-12)] = parseFloat(r['學期成績'] ?? '');
-                                                                        });
-                                                                        const vals = semesters.map(s => semMap[s]);
-                                                                        const valid = vals.filter(v => !isNaN(v));
-                                                                        const trend = valid.length >= 2 ? (valid[valid.length-1] - valid[0]) : null;
-                                                                        return (
-                                                                            <tr key={subj} className="hover:bg-slate-50 dark:hover:bg-slate-900/20 transition-colors">
-                                                                                <td className="px-5 py-3.5 font-semibold text-slate-700 dark:text-slate-200 whitespace-nowrap">{subj}</td>
-                                                                                {semesters.map(s => {
-                                                                                    const sc = semMap[s];
-                                                                                    return (
-                                                                                        <td key={s} className="px-4 py-3.5 text-center">
-                                                                                            {isNaN(sc) ? <span className="text-slate-300">—</span> : (
-                                                                                                <span className={`inline-block px-3 py-1 rounded-lg font-bold text-sm ${sc >= 90 ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-400' : sc >= 60 ? 'bg-indigo-50 text-indigo-700 dark:bg-indigo-900/30 dark:text-indigo-400' : 'bg-red-50 text-red-600 dark:bg-red-900/30 dark:text-red-400'}`}>{sc}</span>
-                                                                                            )}
-                                                                                        </td>
-                                                                                    );
-                                                                                })}
-                                                                                <td className="px-4 py-3.5 text-center">
-                                                                                    {trend === null ? <span className="text-slate-300">—</span> : (
-                                                                                        <span className={`flex items-center justify-center gap-1 font-bold text-sm ${trend > 0 ? 'text-emerald-500' : trend < 0 ? 'text-red-400' : 'text-slate-400'}`}>
-                                                                                            <Icon name={trend > 0 ? 'trending-up' : trend < 0 ? 'trending-down' : 'minus'} className="w-4 h-4"/>
-                                                                                            {trend > 0 ? '+' : ''}{trend.toFixed(1)}
-                                                                                        </span>
-                                                                                    )}
-                                                                                </td>
-                                                                            </tr>
-                                                                        );
-                                                                    })}
-                                                                </tbody>
-                                                            </table>
-                                                        </div>
+                                                        {/* 各科學期成績排名 */}
+                                                        {(() => {
+                                                            // 取每個科目、每個學期的排名（全部學期都顯示）
+                                                            const rankEntries = [];
+                                                            compareResults.forEach(rec => {
+                                                                const score = parseFloat(rec['學期成績'] ?? '');
+                                                                if (isNaN(score)) return;
+                                                                // 同科目、同檔案的所有學生學期成績
+                                                                const classScores = filesData
+                                                                    .filter(r => r._meta.subject === rec._meta.subject && r._meta.fileName === rec._meta.fileName)
+                                                                    .map(r => parseFloat(r['學期成績'] ?? ''))
+                                                                    .filter(s => !isNaN(s));
+                                                                const total = classScores.length;
+                                                                if (total < 1) return;
+                                                                const sorted = [...classScores].sort((a, b) => b - a);
+                                                                const rank = sorted.findIndex(s => s <= score) + 1;
+                                                                const pct = (rank / total) * 100;
+                                                                let label, color, icon;
+                                                                if (pct <= 5)       { label='前 5%';   color='bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-300'; icon='award'; }
+                                                                else if (pct <= 10) { label='前 10%';  color='bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-400'; icon='trending-up'; }
+                                                                else if (pct <= 50) { label='中位偏上'; color='bg-indigo-100 text-indigo-700 dark:bg-indigo-900/30 dark:text-indigo-400'; icon='bar-chart-2'; }
+                                                                else if (pct <= 90) { label='中位偏下'; color='bg-slate-100 text-slate-600 dark:bg-slate-700 dark:text-slate-300'; icon='minus'; }
+                                                                else if (pct <= 95) { label='後 10%';  color='bg-orange-100 text-orange-600 dark:bg-orange-900/30 dark:text-orange-400'; icon='trending-down'; }
+                                                                else                { label='後 5%';   color='bg-red-100 text-red-600 dark:bg-red-900/30 dark:text-red-400'; icon='alert-circle'; }
+                                                                rankEntries.push({ rec, score, total, rank, label, color, icon });
+                                                            });
+                                                            if (!rankEntries.length) return null;
+                                                            return (
+                                                                <div className="mt-5 pt-4 border-t border-slate-100 dark:border-slate-700">
+                                                                    <p className="text-xs font-bold text-slate-400 mb-3 flex items-center gap-1.5">
+                                                                        <Icon name="bar-chart-2" className="w-3.5 h-3.5"/> 個人學期成績班級排名
+                                                                    </p>
+                                                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                                                        {rankEntries.map(({ rec, score, total, rank, label, color, icon }, i) => (
+                                                                            <div key={i} className="flex items-center justify-between px-3 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-900/30 border border-slate-100 dark:border-slate-700">
+                                                                                <div>
+                                                                                    <p className="text-xs font-bold text-slate-700 dark:text-slate-200">{rec._meta.subject}</p>
+                                                                                    <p className="text-[10px] text-slate-400 mt-0.5">
+                                                                                        {rec._meta.fileName.replace(/\.xlsx?$/,'')} ／ {score} 分 ／ 第 {rank}/{total} 名
+                                                                                    </p>
+                                                                                </div>
+                                                                                <span className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold ${color}`}>
+                                                                                    <Icon name={icon} className="w-3 h-3"/> {label}
+                                                                                </span>
+                                                                            </div>
+                                                                        ))}
+                                                                    </div>
+                                                                </div>
+                                                            );
+                                                        })()}
                                                     </div>
 
                                                     {/* 各學期詳細 */}
                                                     <div className="space-y-4">
                                                         <h3 className="text-sm font-bold text-slate-400 flex items-center gap-2"><Icon name="layers" className="w-4 h-4"/> 各學期詳細成績</h3>
                                                         {semesters.map(sem => {
-                                                            const semRows = compareResults.filter(r => r._meta.fileName.replace(/\.xlsx?$/,'').slice(-12) === sem);
+                                                            const semRows = compareResults.filter(r => r._meta.fileName.replace(/\.xlsx?$/, '') === sem);
                                                             return (
                                                                 <div key={sem} className="bg-white dark:bg-slate-800 rounded-2xl border border-slate-100 dark:border-slate-700 shadow-sm overflow-hidden">
                                                                     <div className="px-5 py-3 bg-slate-50 dark:bg-slate-900/40 border-b border-slate-100 dark:border-slate-700">
